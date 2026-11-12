@@ -1,0 +1,402 @@
+//! Typed schemas for `workflow.yaml` and the PRD, spec and ticket headers.
+//!
+//! Every string with a format (Jira keys, commit hashes, requirement ids…) is a newtype that
+//! validates on deserialize, and every struct rejects unknown fields, so a typo like
+//! `blockedby:` is an error rather than silently ignored.
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fmt;
+use std::ops::Deref;
+use std::sync::LazyLock;
+
+/// Defines a `String` newtype that only deserializes when it matches `$pattern`.
+macro_rules! pattern_string {
+    ($(#[$doc:meta])* $name:ident, $pattern:literal, $expected:literal) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        #[serde(try_from = "String", into = "String")]
+        pub struct $name(String);
+
+        impl TryFrom<String> for $name {
+            type Error = String;
+            fn try_from(value: String) -> Result<Self, String> {
+                static PATTERN: LazyLock<Regex> = LazyLock::new(|| Regex::new($pattern).expect("valid pattern"));
+                if PATTERN.is_match(&value) {
+                    Ok(Self(value))
+                } else {
+                    Err(format!("must be {} (was {:?})", $expected, value))
+                }
+            }
+        }
+
+        impl From<$name> for String {
+            fn from(value: $name) -> String {
+                value.0
+            }
+        }
+
+        impl Deref for $name {
+            type Target = str;
+            fn deref(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(&self.0)
+            }
+        }
+    };
+}
+
+pattern_string!(
+    /// Lowercase kebab-case id, e.g. `rider-earnings` or `ting-api`.
+    Slug, r"^[a-z0-9]+(?:-[a-z0-9]+)*$", "a kebab-case id like 'rider-earnings'"
+);
+pattern_string!(
+    /// A repo's folder name in the workspace, e.g. `ting-api` or `ting_mobile_chat`. Unlike a
+    /// [`Slug`] it allows underscores, dots and capitals, because it must match the real repo name
+    /// (apps import siblings by relative path, like `../ting_mobile_chat`).
+    RepoName, r"^[A-Za-z0-9][A-Za-z0-9._-]*$", "a repo name like 'ting-api' or 'ting_mobile_chat'"
+);
+pattern_string!(
+    /// A git branch name, e.g. `main` or `release/2.0`. It can't start with `-`, so it can never
+    /// be read by git as an option (a branch named `--upload-pack=<cmd>` would run `<cmd>`).
+    BranchName, r"^[A-Za-z0-9_][A-Za-z0-9._/-]*$", "a branch name like 'main' or 'release/2.0'"
+);
+pattern_string!(
+    /// A git remote URL or path. It can't start with `-` or contain whitespace, so git never reads
+    /// it as an option.
+    RemoteUrl, r"^[^-\s]\S*$", "a git remote like 'git@github.com:org/repo.git'"
+);
+pattern_string!(
+    /// Jira issue key, e.g. `PROJ-123`.
+    JiraKey, r"^[A-Z][A-Z0-9]*-\d+$", "a Jira key like 'PROJ-123'"
+);
+pattern_string!(
+    /// Jira project key, e.g. `PROJ`.
+    JiraProjectKey, r"^[A-Z][A-Z0-9]*$", "a Jira project key like 'PROJ'"
+);
+pattern_string!(
+    /// Git commit hash, short or full.
+    CommitSha, r"^[0-9a-f]{7,40}$", "a git commit hash"
+);
+pattern_string!(
+    /// A short content hash (12 hex characters of SHA-256), as printed by `aiwf hash`. Pins the exact
+    /// text of a requirement or spec, so a later edit is detectable however the change was merged.
+    ContentHash, r"^[0-9a-f]{12}$", "a 12-character content hash from `aiwf hash`"
+);
+pattern_string!(
+    /// PRD business requirement id, e.g. `BR-12`.
+    BrId, r"^BR-\d+$", "a requirement id like 'BR-12'"
+);
+pattern_string!(
+    /// Spec acceptance scenario id, e.g. `S-3`.
+    ScenarioId, r"^S-\d+$", "a scenario id like 'S-3'"
+);
+pattern_string!(
+    /// Ticket reference within one spec: its two-digit filename prefix, e.g. `03`.
+    TicketRef, r"^\d{2}$", "a two-digit ticket number like '03'"
+);
+pattern_string!(
+    /// Any non-empty string.
+    Text, r"\S", "a non-empty string"
+);
+
+/// A list with at least one entry.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "Vec<T>", bound(deserialize = "T: Deserialize<'de>"))]
+pub struct NonEmpty<T>(Vec<T>);
+
+impl<T> TryFrom<Vec<T>> for NonEmpty<T> {
+    type Error = &'static str;
+    fn try_from(items: Vec<T>) -> Result<Self, Self::Error> {
+        if items.is_empty() { Err("must list at least one entry") } else { Ok(Self(items)) }
+    }
+}
+
+impl<T> Deref for NonEmpty<T> {
+    type Target = [T];
+    fn deref(&self) -> &[T] {
+        &self.0
+    }
+}
+
+/// Lifecycle of a PRD or spec. Only `approved` documents feed the next stage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DocStatus {
+    Draft,
+    Approved,
+}
+
+// ---------------------------------------------------------------- workflow.yaml
+
+/// `workflow.yaml` at the root of a project's specs repo.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct WorkflowConfig {
+    pub project: Slug,
+    /// Agent-only folder of clean clones; a leading `~` is expanded.
+    pub workspace: Text,
+    /// The specs repo itself (the folder holding this file).
+    pub specs: SpecsRepo,
+    pub repos: NonEmpty<Repo>,
+    pub layers: NonEmpty<Layer>,
+    pub jira: Jira,
+    /// Whether sync turns on Claude Code's OS sandbox in the workspace. On by default.
+    #[serde(default)]
+    pub sandbox: Sandbox,
+    /// Paths the agent must never read in the workspace, e.g. `**/.env*`.
+    #[serde(default)]
+    pub deny: Vec<Text>,
+}
+
+/// The specs repo's own settings.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct SpecsRepo {
+    /// The branch approved PRDs and specs are merged into. "Approved" means on this branch:
+    /// `/spec` builds only from PRDs here, and `/tickets` only from specs here.
+    pub base_branch: BranchName,
+}
+
+/// One git repo the agent reads. Its name is its folder name in the workspace.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Repo {
+    pub name: RepoName,
+    pub remote: RemoteUrl,
+    pub base_branch: BranchName,
+    pub language: Text,
+    #[serde(default)]
+    pub role: Option<Text>,
+}
+
+/// One kind of contract a spec defines (database, API, events, a client app…).
+/// The spec gets one Contract section per layer, and tickets are grouped by layer.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Layer {
+    pub id: Slug,
+    pub name: Text,
+    /// Repos a ticket in this layer may target.
+    pub repos: NonEmpty<RepoName>,
+    /// How contracts in this layer are written, e.g. "Entity diff and an additive migration".
+    pub contract: Text,
+    /// Jira title prefix, e.g. "[Backend]".
+    pub surface: Text,
+    #[serde(default)]
+    pub jira_labels: Vec<Text>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Jira {
+    /// When false, nothing reads or writes Jira: skills take pasted ticket text and end with a
+    /// "Jira to-do" list instead, and `aiwf jira` refuses to run. Defaults to true.
+    #[serde(default = "enabled_by_default")]
+    pub enabled: bool,
+    pub site: Text,
+    /// Project where Epics and tickets are created.
+    pub project: JiraProjectKey,
+    /// Projects a requirement or bug may start from.
+    pub intake_projects: NonEmpty<JiraProjectKey>,
+    pub issue_types: IssueTypes,
+    pub links: LinkTypes,
+    pub clarification_status: Text,
+}
+
+fn enabled_by_default() -> bool {
+    true
+}
+
+/// The workspace sandbox switch. When off, the agent can reach the network and run `aiwf sync`
+/// itself; the permission deny rules and the guard hook still apply.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Sandbox {
+    #[serde(default = "enabled_by_default")]
+    pub enabled: bool,
+}
+
+impl Default for Sandbox {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IssueTypes {
+    pub epic: Text,
+    pub task: Text,
+    pub bug: Text,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LinkTypes {
+    pub blocks: Text,
+    pub defect: Text,
+}
+
+// ---------------------------------------------------------------- per-user config
+
+/// `~/.config/aiwf/config.yaml`: one person's machine-specific settings. Never committed.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct UserConfig {
+    /// Rewrites applied to every repo's `remote` before cloning, e.g. for an SSH host alias.
+    #[serde(default)]
+    pub remote_rewrites: Vec<RemoteRewrite>,
+    /// Where this person keeps each project's workspace, keyed by project id. Overrides
+    /// `workspace` in that project's `workflow.yaml`.
+    #[serde(default)]
+    pub workspaces: BTreeMap<String, Text>,
+    /// This person's Jira login. The API token comes from `$AIWF_JIRA_TOKEN`, never this file.
+    #[serde(default)]
+    pub jira: Option<JiraUser>,
+}
+
+/// Who `aiwf jira` acts as.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JiraUser {
+    pub email: Text,
+}
+
+/// Replaces the prefix `from` of a remote URL with `to`, like git's `url.<to>.insteadOf <from>`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteRewrite {
+    pub from: Text,
+    pub to: RemoteUrl,
+}
+
+impl UserConfig {
+    /// The URL this person should clone `remote` from. The longest matching `from` prefix wins.
+    pub fn resolve_remote(&self, remote: &str) -> String {
+        self.remote_rewrites
+            .iter()
+            .filter(|rewrite| remote.starts_with(&*rewrite.from))
+            .max_by_key(|rewrite| rewrite.from.len())
+            .map_or_else(|| remote.to_owned(), |rewrite| format!("{}{}", rewrite.to, &remote[rewrite.from.len()..]))
+    }
+}
+
+// ---------------------------------------------------------------- document headers
+
+/// Header of `prds/<area>/prd.md`. One PRD per feature area, amended over time.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrdHeader {
+    pub area: Slug,
+    pub title: Text,
+    pub status: DocStatus,
+    /// Jira tickets whose requirements this PRD records.
+    #[serde(default)]
+    pub sources: Vec<JiraKey>,
+}
+
+/// The PRD a spec builds on: its area, and each in-scope requirement with the hash of its text
+/// when the spec was written (`aiwf hash prd <area>`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrdRef {
+    pub area: Slug,
+    pub brs: BTreeMap<BrId, ContentHash>,
+}
+
+/// An in-scope requirement the spec deliberately leaves out.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeferredBr {
+    pub id: BrId,
+    pub reason: Text,
+}
+
+/// Header of `specs/<KEY>-<slug>/spec.md`.
+/// A spec cites an approved PRD (`prd`) or explains why it doesn't (`prdOverride`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct SpecHeader {
+    pub key: JiraKey,
+    pub title: Text,
+    pub status: DocStatus,
+    /// `feature` (from `/spec`) or `bug` (from `/bug-spec`). Defaults to `feature`.
+    #[serde(default)]
+    pub kind: SpecKind,
+    /// `lite` (at most two tickets, QA ticket optional) or `full`. Defaults to `full`.
+    #[serde(default)]
+    pub size: SpecSize,
+    #[serde(default)]
+    pub prd: Option<PrdRef>,
+    #[serde(default)]
+    pub prd_override: Option<Text>,
+    #[serde(default)]
+    pub deferred_brs: Vec<DeferredBr>,
+    /// The branch and commit of every repo the spec was written against, keyed by repo name.
+    /// The branch is pinned too, because a repo's base branch can change after the spec is written.
+    pub repos: BTreeMap<String, RepoPin>,
+}
+
+/// How much process a change gets. See the size tiers in `skills/_reference/documents.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SpecSize {
+    Lite,
+    #[default]
+    Full,
+}
+
+/// Which flow produced a spec.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SpecKind {
+    #[default]
+    Feature,
+    Bug,
+}
+
+/// Where a repo was when a spec was written. `/spec` copies it from the workspace state.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RepoPin {
+    pub branch: BranchName,
+    pub commit: CommitSha,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TicketType {
+    Task,
+    Bug,
+}
+
+/// Header of `specs/<KEY>-<slug>/tickets/NN-<slug>.md`. The body becomes the Jira description.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct TicketHeader {
+    pub title: Text,
+    /// A layer id from `workflow.yaml`, or `qa` for the integration ticket.
+    pub layer: Slug,
+    /// Required for every layer except `qa`.
+    #[serde(default)]
+    pub repo: Option<RepoName>,
+    #[serde(rename = "type")]
+    pub kind: TicketType,
+    pub labels: Vec<Text>,
+    pub brs: Vec<BrId>,
+    pub scenarios: Vec<ScenarioId>,
+    #[serde(default)]
+    pub blocked_by: Vec<TicketRef>,
+    /// Hash of the spec it was written from (`aiwf hash spec <KEY>`). A changed spec makes it stale.
+    pub spec_hash: ContentHash,
+    /// Written back by the push script.
+    #[serde(default)]
+    pub jira_key: Option<JiraKey>,
+}

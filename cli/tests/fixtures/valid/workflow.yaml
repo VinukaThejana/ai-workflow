@@ -1,0 +1,20 @@
+project: acme
+workspace: ~/projects/pandyt/workspaces/acme
+specs: { baseBranch: main }
+repos:
+  - { name: acme-api, remote: git@github.com:acme/acme-api.git, baseBranch: main, language: typescript, role: backend }
+  - { name: acme-entities, remote: git@github.com:acme/acme-entities.git, baseBranch: main, language: typescript }
+  - { name: acme-driver-app, remote: git@github.com:acme/acme-driver-app.git, baseBranch: main, language: dart, role: mobile }
+  - { name: acme_chat_lib, remote: git@github.com:acme/acme_chat_lib.git, baseBranch: main, language: dart }
+layers:
+  - { id: db, name: Database, repos: [acme-entities], contract: Entity diff and migration, surface: "[Backend]", jiraLabels: [backend] }
+  - { id: api, name: API, repos: [acme-api], contract: Endpoint types and example JSON, surface: "[Backend]", jiraLabels: [backend] }
+  - { id: driver-app, name: Driver app, repos: [acme-driver-app, acme_chat_lib], contract: Screens and fixtures, surface: "[Driver App]" }
+jira:
+  site: acme.atlassian.net
+  project: AC
+  intakeProjects: [AC, ACS]
+  issueTypes: { epic: Epic, task: Task, bug: Bug }
+  links: { blocks: Blocks, defect: Defect }
+  clarificationStatus: CLARIFICATION
+deny: ["**/.env*", "**/*.dump"]

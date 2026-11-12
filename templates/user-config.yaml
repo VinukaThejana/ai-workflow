@@ -1,0 +1,22 @@
+# Personal aiwf settings for this machine. Never commit this file.
+# Copy to ~/.config/aiwf/config.yaml (or set $AIWF_CONFIG to its path).
+
+# Rewrites applied to every repo's `remote` from workflow.yaml before cloning.
+# The longest matching `from` prefix wins. Delete the examples you don't need.
+remoteRewrites:
+  # An SSH host alias from ~/.ssh/config, e.g. `Host github.com-work`
+  - from: "git@github.com:example-org/"
+    to: "git@github.com-work:example-org/"
+  # Or HTTPS for everything on GitHub
+  # - from: "git@github.com:"
+  #   to: "https://github.com/"
+
+# Your Jira login, for the `aiwf jira` commands the skills run. The API token goes in the
+# environment, never in this file: export AIWF_JIRA_TOKEN=<token from id.atlassian.com>
+# jira:
+#   email: you@company.com
+
+# Where you keep each project's agent workspace, keyed by the project id in its workflow.yaml.
+# Overrides that file's shared `workspace`. Leave it out to use the shared default.
+# workspaces:
+#   example: ~/code/workspaces/example

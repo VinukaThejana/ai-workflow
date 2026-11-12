@@ -1,0 +1,209 @@
+//! The Claude Code settings `aiwf sync` writes into an agent workspace.
+
+use crate::config::CONFIG_FILE;
+use crate::guard::GuardPolicy;
+use crate::paths::absolute;
+use crate::schema::WorkflowConfig;
+use anyhow::{Context, Result, bail};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+/// Where the workspace's Claude Code settings live.
+pub const SETTINGS_FILE: &str = ".claude/settings.json";
+/// Where the guard reads its policy from.
+pub const POLICY_FILE: &str = ".aiwf/guard.json";
+
+/// Builds the workspace settings and guard policy. The boundary is Claude Code's **sandbox**,
+/// enforced by the OS (bubblewrap on Linux, Seatbelt on macOS) for Bash and everything it starts:
+/// - writes: the workspace and specs repo only, and within them nothing in a code repo except its
+///   `.codegraph/` index, and nothing sync owns (state, policy, settings, skills, `workflow.yaml`);
+/// - reads: not the secret files found in the clones, nor `~/.ssh`, `~/.aws`, `~/.gnupg` or the
+///   personal aiwf config;
+/// - network: only the Jira host, when Jira is enabled;
+/// - no unsandboxed fallback, and no bypass-permissions mode.
+///
+/// With `sandbox.enabled: false` in `workflow.yaml` the block is `{ "enabled": false }`, and only
+/// the permission rules and the hook below remain.
+///
+/// Permission deny rules repeat the read and edit limits for Claude's own Read and Edit tools,
+/// which the sandbox doesn't cover. Claude Code also adds Edit deny rules to the sandbox's write
+/// denials, so they're built from the same per-entry list: a rule over a whole repo would make
+/// its `.codegraph/` index read-only and break every CodeGraph query. The Bash guard hook is advisory: it explains common blocked
+/// commands early, but it's string parsing, not a boundary.
+///
+/// `guard_binary` is the absolute path of the `aiwf` binary the hook runs.
+pub fn workspace_settings(
+    config: &WorkflowConfig,
+    workspace: &Path,
+    specs_root: &Path,
+    guard_binary: &Path,
+) -> Result<(Value, GuardPolicy)> {
+    let specs = absolute(specs_root);
+    let code_repos: Vec<_> = config.repos.iter().map(|repo| workspace.join(&*repo.name)).collect();
+
+    if let Some(repo) = code_repos.iter().find(|repo| specs.starts_with(repo)) {
+        bail!("the specs repo ({}) must not live inside the code repo {}", specs.display(), repo.display());
+    }
+
+    let policy = GuardPolicy {
+        workspace: workspace.to_path_buf(),
+        code_repos,
+        deny: config.deny.iter().map(ToString::to_string).collect(),
+    };
+
+    // Files sync owns. The agent must not edit them, or it could loosen its own safety settings
+    // (the guard policy, these settings, the skills) or rewrite the config sync reads next time.
+    let protected = [
+        workspace.join(".aiwf/guard.json"),
+        workspace.join(".aiwf/state.json"),
+        workspace.join(".aiwf/skills.json"),
+        workspace.join(".aiwf/reference/**"),
+        workspace.join(".claude/**"),
+        workspace.join("CLAUDE.md"),
+        specs.join(CONFIG_FILE),
+    ];
+
+    let locked = locked_repo_entries(&policy.code_repos);
+
+    // `//` makes a permission path absolute (a single `/` is relative to the settings file).
+    let deny: Vec<String> = policy
+        .deny
+        .iter()
+        .map(|pattern| format!("Read(/{})", workspace.join(pattern).display()))
+        .chain(locked.iter().map(|entry| match entry.is_dir {
+            true => format!("Edit(/{}/**)", entry.path.display()),
+            false => format!("Edit(/{})", entry.path.display()),
+        }))
+        .chain(protected.iter().map(|path| format!("Edit(/{})", path.display())))
+        .collect();
+
+    let sandbox = match config.sandbox.enabled {
+        true => sandbox(config, workspace, &policy.code_repos, &locked, &protected),
+        false => json!({ "enabled": false }),
+    };
+
+    let quote = |path: &Path| serde_json::to_string(&path.display().to_string()).expect("a string serializes");
+    let command = format!("{} guard {}", quote(guard_binary), quote(&workspace.join(POLICY_FILE)));
+
+    let settings = json!({
+        "sandbox": sandbox,
+        "permissions": {
+            "deny": deny,
+            "additionalDirectories": [specs.display().to_string()],
+            "blockWritesOutsideWorkingDirectories": true,
+            "disableBypassPermissionsMode": "disable",
+        },
+        "hooks": {
+            "PreToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": command }] }],
+        },
+    });
+    Ok((settings, policy))
+}
+
+/// Folders inside a repo that stay writable in the sandbox: the code index, which CodeGraph
+/// writes even to answer a query.
+const WRITABLE_IN_REPO: &[&str] = &[".codegraph"];
+
+/// Home paths no sandboxed command may read.
+const PRIVATE_HOME_PATHS: &[&str] = &["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/aiwf"];
+
+/// A top-level entry of a code repo that nothing in the workspace may write.
+struct LockedEntry {
+    path: PathBuf,
+    is_dir: bool,
+}
+
+/// Every top-level entry of each cloned repo except those in [`WRITABLE_IN_REPO`], sorted per
+/// repo. Repos not cloned yet have none. Sync regenerates the settings every run, so new
+/// entries are picked up then.
+fn locked_repo_entries(code_repos: &[PathBuf]) -> Vec<LockedEntry> {
+    let mut locked = Vec::new();
+    for repo in code_repos {
+        let Ok(entries) = std::fs::read_dir(repo) else { continue };
+        let mut repo_entries: Vec<LockedEntry> = entries
+            .flatten()
+            .filter(|entry| !WRITABLE_IN_REPO.iter().any(|keep| entry.file_name().as_os_str() == *keep))
+            .map(|entry| LockedEntry { is_dir: entry.file_type().is_ok_and(|kind| kind.is_dir()), path: entry.path() })
+            .collect();
+        repo_entries.sort_by(|a, b| a.path.cmp(&b.path));
+        locked.extend(repo_entries);
+    }
+    locked
+}
+
+/// The `sandbox` block. Write denials are the locked repo entries plus the files sync owns, and
+/// secret reads are the concrete files the deny patterns match, so the rules rely only on plain
+/// path denials, never on glob support. Sync regenerates it every run.
+fn sandbox(config: &WorkflowConfig, workspace: &Path, code_repos: &[PathBuf], locked: &[LockedEntry], protected: &[PathBuf]) -> Value {
+    let mut deny_write: Vec<String> = locked.iter().map(|entry| entry.path.display().to_string()).collect();
+    deny_write.extend(protected.iter().map(|path| path.display().to_string().trim_end_matches("/**").to_owned()));
+
+    let mut deny_read: Vec<String> = secret_files(config, workspace, code_repos).iter().map(|path| path.display().to_string()).collect();
+    deny_read.extend(PRIVATE_HOME_PATHS.iter().map(|path| (*path).to_owned()));
+
+    let allowed_domains: Vec<String> = if config.jira.enabled {
+        vec![config.jira.site.trim_start_matches("https://").trim_end_matches('/').to_owned()]
+    } else {
+        Vec::new()
+    };
+
+    json!({
+        "enabled": true,
+        "failIfUnavailable": true,
+        "allowUnsandboxedCommands": false,
+        "filesystem": { "denyWrite": deny_write, "denyRead": deny_read },
+        "network": { "allowedDomains": allowed_domains },
+    })
+}
+
+/// Files in the clones that match a `deny` pattern (matched against the workspace-relative path).
+/// `.git` and the code index are skipped.
+fn secret_files(config: &WorkflowConfig, workspace: &Path, code_repos: &[PathBuf]) -> Vec<PathBuf> {
+    let mut builder = globset::GlobSetBuilder::new();
+    for pattern in &config.deny {
+        if let Ok(glob) = globset::GlobBuilder::new(pattern).literal_separator(true).build() {
+            builder.add(glob);
+        }
+    }
+    let Ok(globs) = builder.build() else { return Vec::new() };
+    let mut found = Vec::new();
+    let mut stack: Vec<PathBuf> = code_repos.iter().filter(|repo| repo.is_dir()).cloned().collect();
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            if name == ".git" || name == ".codegraph" {
+                continue;
+            }
+            match entry.file_type() {
+                Ok(kind) if kind.is_dir() => stack.push(path),
+                Ok(_) => {
+                    if path.strip_prefix(workspace).is_ok_and(|relative| globs.is_match(relative)) {
+                        found.push(path);
+                    }
+                }
+                Err(_) => {}
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// Writes `.claude/settings.json` and `.aiwf/guard.json` into the workspace.
+pub fn write_workspace_settings(config: &WorkflowConfig, workspace: &Path, specs_root: &Path) -> Result<()> {
+    let binary = std::env::current_exe().context("can't locate the aiwf binary for the guard hook")?;
+    let (settings, policy) = workspace_settings(config, workspace, specs_root, &binary)?;
+    write_json(&workspace.join(SETTINGS_FILE), &settings)?;
+    write_json(&workspace.join(POLICY_FILE), &serde_json::to_value(&policy)?)
+}
+
+/// Pretty-prints `value` to `path`, creating parent folders.
+pub(crate) fn write_json(path: &Path, value: &Value) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).with_context(|| format!("can't create {}", parent.display()))?;
+    }
+    std::fs::write(path, format!("{}\n", serde_json::to_string_pretty(value)?))
+        .with_context(|| format!("can't write {}", path.display()))
+}

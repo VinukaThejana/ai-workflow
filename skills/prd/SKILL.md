@@ -1,0 +1,86 @@
+---
+name: prd
+description: Turn a {{project}} business requirement (a ticket, meeting notes, or a conversation) into a new or amended area PRD, through question rounds with the engineer.
+argument-hint: "<ticket key, or nothing>"
+disable-model-invocation: true
+---
+
+# /prd: record a business requirement
+
+You produce or amend **one area PRD** in business language: every rule testable, and every assumption either decided or recorded as an open question. The PRD is the business truth that `/spec` builds on.
+
+Read these first and follow them throughout. They're the single source for the rules this skill uses:
+- `{{workspace}}/.aiwf/reference/documents.md`: tiers, approval, files, ids, open questions, pins, preflight
+- `{{workspace}}/.aiwf/reference/question-rounds.md`: how to run the conversation
+- `{{workspace}}/.aiwf/reference/fresh-review.md`: how to dispatch the reviewer
+- `{{workspace}}/.aiwf/reference/jira.md`: reading the ticket, and Jira writes
+
+## Steps
+
+1. **Prepare.**
+   - Run the preflight in `documents.md`.
+   - Read `{{specs}}/PLATFORM.md`, at least **Hard rules** and **Where things live**.
+   - *Done when* the preflight passed and you know the platform's hard rules.
+
+2. **Take in the requirement** as `jira.md` says: a ticket, pasted notes or a document, or a new ticket key if there's none.
+   - *Done when* you hold the full source text and its key.
+
+3. **Restate and challenge.** In one short message, tell the engineer:
+   - what the source literally asks;
+   - what it most likely means;
+   - where it is vague, contradicts itself, or collides with the code, an existing PRD rule or a `PLATFORM.md` hard rule.
+
+   Then propose the **size tier** (`documents.md`): Tier 0, Lite or Full.
+   - **Tier 0:** stop here and tell the engineer the work needs no specs artefact.
+   - *Done when* the engineer has confirmed or corrected the restatement and the tier.
+
+4. **Find the area.**
+   - List `{{specs}}/prds/` and pick the feature area. Prefer amending an existing area.
+   - If none fits, propose a kebab-case name and confirm it.
+   - Read the area PRD in full.
+   - Save the source text as `prds/<area>/inputs/<YYYY-MM-DD>-<KEY>.md`.
+   - For a new area, copy `template.md` from this skill folder to `prds/<area>/prd.md` now, so the question rounds can record into it.
+   - *Done when* the area is agreed, the PRD file exists, and you know every existing BR.
+
+5. **Investigate current behaviour.**
+   - Use CodeGraph (`codegraph explore -p <repo> "…"`, guided by **Where things live**). Find what the platform does today in the parts this requirement touches, and the existing rules it must fit with: an existing model for the same thing, a cap, a schedule, a money rule, a paused feature.
+   - Write it to `prds/<area>/inputs/<YYYY-MM-DD>-<KEY>-evidence.md`, starting with the repo pins, and citing `repo/path:line` for each claim.
+   - If the requirement touches money, read PLATFORM.md's **Money** section. Each open finance question it depends on becomes an Open question owned by Finance, with `blocks:` naming the affected BRs.
+   - *Done when* every current-behaviour statement you'll make has an evidence line, and every collision with existing behaviour is listed.
+
+6. **Run question rounds** on the business rules:
+   - what counts;
+   - edge cases at every boundary (time, money, cancellation, refund, partial states);
+   - conflicts with existing rules;
+   - success measures;
+   - scope.
+
+   Record into the PRD as you go.
+   - *Done when* the frontier is empty.
+
+7. **Finish the PRD.**
+   - Add BRs after the highest id ever used. Give each BR a worked-examples table with exact expected outcomes, including at least one boundary case.
+   - Fill **Current behaviour** in business words, linking the evidence note.
+   - Add an **Amendments** entry, and put the key in `sources:`.
+   - Scope every open question with `blocks:` where it affects only some BRs.
+   - Leave `status: draft`.
+   - *Done when* every decision from step 6 sits in a BR, a Decision or Out of scope, and every unanswered point is an Open question with an owner.
+
+8. **Check citations, then review.**
+   - Run `aiwf citations --specs "{{specs}}" <the PRD> <the evidence note>`, and fix every error. A missing file or line means the evidence is wrong.
+   - Then run the **fresh review** as `fresh-review.md` says, with `review.md` from this skill folder.
+   - *Done when* a review is clean, or the three-round cap is reached.
+
+9. **Validate.** Run `aiwf validate "{{specs}}"`.
+   - *Done when* it reports 0 errors.
+
+10. **Update Jira** following `jira.md`'s status rules.
+
+11. **Hand off.** Tell the engineer:
+    - which files changed, and the BR ids added or changed;
+    - the open questions, their owners, and which BRs they block;
+    - the Jira steps, per `jira.md`.
+
+    Then the next move:
+    - **By default:** continue with `/spec <KEY>` on the same branch, so the PRD amendment, the spec and the tickets go in one PR.
+    - **PRD first:** when the client or PM must sign off the business rules before the spec, set `status: approved` once the rules in `documents.md` allow it, and open a PRD-only PR.

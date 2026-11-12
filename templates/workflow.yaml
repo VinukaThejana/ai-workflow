@@ -1,0 +1,73 @@
+# workflow.yaml: lives at the root of a project's specs repo (e.g. ting-specs).
+# Copy this file, replace the example values, then run:
+#   aiwf validate <specs-repo>
+
+# Short id for the project. Also names its agent workspace folder.
+project: example
+
+# Agent-only folder of clean clones. Developers never work in it.
+workspace: ~/projects/pandyt/workflow/example/workspace
+
+# The specs repo itself: approved PRDs and specs are the ones merged into this branch.
+specs:
+  baseBranch: main
+
+# Every repo the agent may read. `name` is the folder name inside the workspace.
+repos:
+  - name: example-api
+    remote: git@github.com:example-org/example-api.git
+    baseBranch: main
+    language: typescript
+    role: backend
+  - name: example-entities
+    remote: git@github.com:example-org/example-entities.git
+    baseBranch: main
+    language: typescript
+    role: library
+  - name: example-mobile
+    remote: git@github.com:example-org/example-mobile.git
+    baseBranch: main
+    language: dart
+    role: mobile
+
+# Layers: the kinds of contract a spec defines. The spec gets one Contract section
+# per layer, and tickets are grouped by layer. `qa` is reserved for the integration ticket.
+layers:
+  - id: db
+    name: Database
+    repos: [example-entities]
+    contract: Entity diff and an additive migration
+    surface: "[Backend]"
+    jiraLabels: [backend]
+  - id: api
+    name: API
+    repos: [example-api]
+    contract: Endpoint table, request/response types, error codes, example JSON
+    surface: "[Backend]"
+    jiraLabels: [backend]
+  - id: mobile
+    name: Mobile app
+    repos: [example-mobile]
+    contract: Screens and behaviour; example JSON from the API contract as fixtures
+    surface: "[Mobile App]"
+    jiraLabels: [mobile]
+
+jira:
+  enabled: true                # false: no Jira reads or writes; skills take pasted ticket text and list Jira to-dos
+  site: example.atlassian.net
+  project: EX                  # where Epics and tickets are created
+  intakeProjects: [EX]         # where requirements and bugs may start from
+  issueTypes:
+    epic: Epic
+    task: Task
+    bug: Bug
+  links:
+    blocks: Blocks
+    defect: Defect
+  clarificationStatus: CLARIFICATION
+
+# Paths the agent must never read in the workspace.
+deny:
+  - "**/.env*"
+  - "**/*.dump"
+  - "**/*.sql"
