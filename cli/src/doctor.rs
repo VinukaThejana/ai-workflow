@@ -43,11 +43,10 @@ pub fn run_doctor(specs: Option<&Path>, user_config_path: &Path) -> Vec<Check> {
             "CodeGraph isn't installed: sync will skip indexing and the agent falls back to grep.",
         ),
     ];
-    if cfg!(target_os = "linux") {
-        // The workspace sandbox (failIfUnavailable) won't start without these.
-        let missing = "isn't installed, so the workspace sandbox can't start. Install bubblewrap and socat";
-        checks.push(tool("bwrap", &["--version"], Status::Fail, &format!("bubblewrap {missing}")));
-        checks.push(tool("socat", &["-V"], Status::Fail, &format!("socat {missing}")));
+    // Sandbox tools matter only to a project with the sandbox on, so `check_project` checks them
+    // there (as failures). Without a project, a missing one is just a warning.
+    if specs.is_none() {
+        checks.extend(sandbox_tools(Status::Warn));
     }
     checks.extend(codegraph_telemetry());
 
@@ -96,13 +95,28 @@ fn check_project(specs: &Path, user: &UserConfig, user_config_path: &Path) -> Ve
     checks.push(check_workspace(&config, user, specs));
     checks.extend(check_hook_binary(&config, user));
     checks.push(check_jira(&config, user));
-    if !config.sandbox.enabled {
+    if config.sandbox.enabled {
+        checks.extend(sandbox_tools(Status::Fail).into_iter().filter(|check| check.status == Status::Fail));
+    } else {
         checks.push(Check::new(
             Status::Warn,
             "the workspace sandbox is off for this project (sandbox.enabled: false): Bash in the workspace can reach the network and read any file; only the permission rules and the guard hook apply",
         ));
     }
     checks
+}
+
+/// On Linux, the tools the workspace sandbox (`failIfUnavailable`) needs to start: bubblewrap and
+/// socat. A missing one is reported at `missing`. Other platforms need nothing extra.
+fn sandbox_tools(missing: Status) -> Vec<Check> {
+    if !cfg!(target_os = "linux") {
+        return Vec::new();
+    }
+    let why = "isn't installed, so the workspace sandbox can't start. Projects with the sandbox on need bubblewrap and socat";
+    vec![
+        tool("bwrap", &["--version"], missing, &format!("bubblewrap {why}")),
+        tool("socat", &["-V"], missing, &format!("socat {why}")),
+    ]
 }
 
 /// The hook command in the workspace settings names an absolute `aiwf` path. If that binary moved

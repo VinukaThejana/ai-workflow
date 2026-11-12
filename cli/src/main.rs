@@ -10,9 +10,23 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+/// What every `SPECS_REPO` argument means. One wording, so the commands can't drift apart.
+const SPECS_REPO_HELP: &str = "The project's specs repo: the folder with workflow.yaml, PLATFORM.md, \
+prds/ and specs/. Not a single spec";
+
 /// Pandyt's requirement → PRD → spec → ticket workflow.
 #[derive(Parser)]
-#[command(name = "aiwf", version)]
+#[command(name = "aiwf", version, after_help = "\
+SPECS_REPO is the project's specs repo, the folder with workflow.yaml (e.g. ~/projects/pandyt/workflow/acme/specs).
+It is not a spec. Run commands from inside it and you can leave it out.
+
+Examples:
+  aiwf init                                           start a new project's workflow.yaml
+  aiwf doctor                                         check this machine only
+  aiwf doctor ~/projects/pandyt/workflow/acme/specs   also check the acme project
+  cd ~/projects/pandyt/workflow/acme/specs
+  aiwf sync                                           clone or update acme's workspace
+  aiwf validate                                       check acme's PRDs, specs and tickets")]
 struct Cli {
     #[command(subcommand)]
     command: Cmd,
@@ -20,16 +34,40 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Start a new project: write workflow.yaml into its specs repo from the template built into
+    /// this aiwf. Never overwrites an existing file. Joining an existing project? Clone its specs
+    /// repo instead; its workflow.yaml is already there.
+    #[command(after_help = "\
+Examples:
+  mkdir -p ~/projects/pandyt/workflow/acme/specs && cd $_
+  aiwf init                                         write ./workflow.yaml
+  aiwf init ~/projects/pandyt/workflow/acme/specs   the same, from anywhere
+
+Then fill it in (each field is explained in its comments) and run `aiwf validate` until it reports 0 errors.")]
+    Init {
+        #[arg(default_value = ".", value_name = "SPECS_REPO", help = SPECS_REPO_HELP)]
+        specs: PathBuf,
+    },
     /// Check a specs repo's workflow.yaml, PRD, spec and ticket headers. Exits 1 on any error.
+    #[command(after_help = "\
+Examples:
+  aiwf validate                                         from inside the specs repo
+  aiwf validate ~/projects/pandyt/workflow/acme/specs   from anywhere")]
     Validate {
-        #[arg(default_value = ".")]
+        #[arg(default_value = ".", value_name = "SPECS_REPO", help = SPECS_REPO_HELP)]
         specs: PathBuf,
     },
     /// Clone or fast-forward the workspace repos, index them and rewrite the safety settings.
     /// Remote URLs pass through `remoteRewrites` in ~/.config/aiwf/config.yaml (or $AIWF_CONFIG).
     /// Exits 1 if any repo was skipped.
+    #[command(after_help = "\
+Examples:
+  aiwf sync                                         from inside the specs repo
+  aiwf sync ~/projects/pandyt/workflow/acme/specs   from anywhere
+
+The workspace it fills is the `workspace` in that repo's workflow.yaml (or your personal override).")]
     Sync {
-        #[arg(default_value = ".")]
+        #[arg(default_value = ".", value_name = "SPECS_REPO", help = SPECS_REPO_HELP)]
         specs: PathBuf,
     },
     /// Claude Code PreToolUse hook: reads the hook JSON on stdin and exits 2 to block a command.
@@ -37,43 +75,73 @@ enum Cmd {
         /// The workspace's `.aiwf/guard.json`.
         policy: PathBuf,
     },
-    /// Check this machine's setup: tools, personal config and, given a specs folder, that
+    /// Check this machine's setup: tools, personal config and, given a specs repo, that
     /// project's config, repo access and workspace. Run it first. Exits 1 on any failure.
+    #[command(after_help = "\
+Examples:
+  aiwf doctor                                         this machine only: tools and personal config
+  aiwf doctor .                                       also the project whose specs repo you're in
+  aiwf doctor ~/projects/pandyt/workflow/acme/specs   also the acme project: repo access, Jira, workspace")]
     Doctor {
+        /// The project's specs repo: the folder with workflow.yaml, not a single spec. Leave it
+        /// out to check only this machine.
+        #[arg(value_name = "SPECS_REPO")]
         specs: Option<PathBuf>,
     },
     /// Check that every `repo/path[:line]` cited in the platform map, evidence notes and specs
     /// exists in the workspace clones. Exits 1 on any missing file or out-of-range line.
+    #[command(after_help = "\
+Examples:
+  aiwf citations                                                            everything, from inside the specs repo
+  aiwf citations prds/driver-earnings/inputs/2026-11-09-AC-12-evidence.md   one document
+  aiwf citations --specs ~/projects/pandyt/workflow/acme/specs              from anywhere")]
     Citations {
-        /// The project's specs folder.
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", value_name = "SPECS_REPO", help = SPECS_REPO_HELP)]
         specs: PathBuf,
         /// Documents to check; by default PLATFORM.md, platform/*.md, evidence notes and specs.
         files: Vec<PathBuf>,
     },
     /// Print the content hashes specs and tickets pin: a PRD's requirements (for a spec's
     /// `prd.brs`), or a spec (for its tickets' `specHash`).
+    #[command(after_help = "\
+Examples, from inside the specs repo:
+  aiwf hash prd driver-earnings             every BR of prds/driver-earnings/prd.md
+  aiwf hash prd driver-earnings BR-1 BR-3   only those BRs
+  aiwf hash spec AC-12                      specs/AC-12-evening-boost/spec.md, by its key
+  aiwf hash spec AC-12-evening-boost        the same spec, by its folder name")]
     Hash {
-        /// The project's specs folder.
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", value_name = "SPECS_REPO", help = SPECS_REPO_HELP)]
         specs: PathBuf,
         #[command(subcommand)]
         what: HashCmd,
     },
     /// Show how far each repo a spec pins has moved in the workspace, and which files the spec
     /// cites have changed. `/tickets` runs it before writing tickets.
+    #[command(after_help = "\
+SPEC is one spec inside the repo; --specs is the whole specs repo.
+
+Examples:
+  aiwf drift AC-12                                                 from inside the specs repo, by the spec's key
+  aiwf drift AC-12-evening-boost                                   the same spec, by its folder name under specs/
+  aiwf drift --specs ~/projects/pandyt/workflow/acme/specs AC-12   from anywhere")]
     Drift {
-        /// The project's specs folder.
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", value_name = "SPECS_REPO", help = SPECS_REPO_HELP)]
         specs: PathBuf,
-        /// The spec's Jira key (e.g. PROJ-12) or its folder name under specs/.
+        /// One spec: its Jira key (e.g. AC-12) or its folder name under specs/ (e.g.
+        /// AC-12-evening-boost).
         spec: String,
     },
     /// Read and write Jira for the skills. Writes act as you: your personal config's
     /// `jira.email` plus an API token in $AIWF_JIRA_TOKEN.
+    #[command(after_help = "\
+The specs repo's workflow.yaml gives the Jira site and project key.
+
+Examples, from inside the specs repo:
+  aiwf jira show AC-12
+  aiwf jira comment AC-12 --file comment.md
+  aiwf jira create --summary \"Evening boost\" --file ticket.md --label backend")]
     Jira {
-        /// The project's specs folder (for the Jira site and project key).
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", value_name = "SPECS_REPO", help = SPECS_REPO_HELP)]
         specs: PathBuf,
         #[command(subcommand)]
         action: JiraCmd,
@@ -130,6 +198,7 @@ fn jira_key(value: &str) -> Result<String, String> {
 
 fn main() -> ExitCode {
     match Cli::parse().command {
+        Cmd::Init { specs } => init(&specs),
         Cmd::Validate { specs } => validate(&specs),
         Cmd::Sync { specs } => sync(&specs),
         Cmd::Guard { policy } => guard(&policy),
@@ -275,6 +344,20 @@ fn doctor(specs: Option<&Path>) -> ExitCode {
     } else {
         println!("\nReady.");
         ExitCode::SUCCESS
+    }
+}
+
+fn init(specs: &Path) -> ExitCode {
+    match aiwf::init::write_workflow_template(specs) {
+        Ok(path) => {
+            println!("wrote {}", path.display());
+            println!("next: fill it in (its comments explain each field), then run `aiwf validate {}`", specs.display());
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("error   {error:#}");
+            ExitCode::FAILURE
+        }
     }
 }
 

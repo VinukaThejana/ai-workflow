@@ -1,6 +1,7 @@
 //! `aiwf`: tooling for Pandyt's requirement → PRD → spec → ticket workflow.
 //!
 //! Each subcommand is backed by a module here:
+//! - `aiwf init [specs-repo]`: [`init`], a new project's `workflow.yaml` from the template
 //! - `aiwf validate <specs-repo>`: [`validate`]
 //! - `aiwf sync <specs-repo>`: [`sync`], [`settings`] and [`skills`]
 //! - `aiwf guard <policy>`: [`guard`], run by Claude Code as a PreToolUse hook
@@ -17,6 +18,7 @@ pub mod doctor;
 pub mod drift;
 pub mod frontmatter;
 pub(crate) mod gates;
+pub mod init;
 pub mod git;
 pub mod hashes;
 pub mod guard;

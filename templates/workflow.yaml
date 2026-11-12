@@ -1,6 +1,6 @@
 # workflow.yaml: lives at the root of a project's specs repo (e.g. ting-specs).
-# Copy this file, replace the example values, then run:
-#   aiwf validate <specs-repo>
+# Written by `aiwf init`. Replace the example values, then run:
+#   aiwf validate
 
 # Short id for the project. Also names its agent workspace folder.
 project: example
@@ -65,6 +65,12 @@ jira:
     blocks: Blocks
     defect: Defect
   clarificationStatus: CLARIFICATION
+
+# The workspace sandbox: OS-enforced limits on what the agent's Bash can read, write and reach.
+# On Linux it needs bubblewrap and socat. Set `enabled: false` only while trialling the workflow;
+# the permission rules and the guard hook still apply, and `aiwf doctor` warns.
+sandbox:
+  enabled: true
 
 # Paths the agent must never read in the workspace.
 deny:

@@ -115,6 +115,7 @@ ai-workflow/
 │       ├── guard.rs         aiwf guard: advisory Bash hook (the sandbox is the boundary)
 │       ├── skills.rs        compiled-in skills, shared reference and agents, installed by sync
 │       ├── workspace_doc.rs the generated workspace CLAUDE.md
+│       ├── init.rs          aiwf init: a new project's workflow.yaml from the built-in template
 │       ├── doctor.rs        aiwf doctor: setup checks for a new person
 │       └── jira.rs          aiwf jira: show, comment, transition, create (when enabled)
 ├── skills/                  skill sources, compiled into aiwf
@@ -127,7 +128,7 @@ ai-workflow/
 └── docs/                    DESIGN.md, specs-repo-setup.md
 ```
 
-**Commands:** `aiwf doctor [specs]`, `aiwf validate [specs]`, `aiwf sync <specs>`, `aiwf hash prd|spec`, `aiwf citations`, `aiwf drift <KEY>`, `aiwf jira …`, and `aiwf guard <policy>` (the hook).
+**Commands:** `aiwf init [specs]`, `aiwf doctor [specs]`, `aiwf validate [specs]`, `aiwf sync <specs>`, `aiwf hash prd|spec`, `aiwf citations`, `aiwf drift <KEY>`, `aiwf jira …`, and `aiwf guard <policy>` (the hook).
 
 ### Folder layout
 

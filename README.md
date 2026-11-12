@@ -6,6 +6,16 @@ Everything ships as one Rust binary, `aiwf`, with no runtime and no plugin to in
 
 Design: [`docs/DESIGN.md`](docs/DESIGN.md). Setting up a project's specs repo: [`docs/specs-repo-setup.md`](docs/specs-repo-setup.md).
 
+**Setting up with an agent?** Paste this into Claude Code (or any coding agent) on the new machine:
+
+```text
+Set up aiwf on this machine. Read the install guide with
+`gh api repos/VinukaThejana/ai-workflow/contents/INSTALL.md -H 'Accept: application/vnd.github.raw'`
+and follow it step by step. Ask me whenever a step needs me.
+```
+
+The guide, [`INSTALL.md`](INSTALL.md), is written for the agent: ordered steps, a check that ends each one, and the steps only a person can do marked as theirs.
+
 ## Status
 
 | Step | | |
@@ -42,31 +52,47 @@ Run `aiwf sync` from the installed binary, not from `target/`: the guard hook it
 
 ## Commands
 
+`SPECS_REPO` is the project's **specs repo**: the folder with `workflow.yaml`, `PLATFORM.md`, `prds/` and `specs/` (for Ting, `~/projects/pandyt/workflow/ting/specs`). It is not a single spec. Every command defaults it to the current folder, so from inside the specs repo you can leave it out. `aiwf <command> --help` shows examples for each.
+
 ```sh
-aiwf doctor [specs]                  # this machine's setup and, given a specs repo, repo access; run it first
-aiwf validate [specs]                # workflow.yaml, every header and every gate; exit 1 on any error
-aiwf sync <specs>                    # clone/fast-forward the workspace, index it, write its sandbox, skills and CLAUDE.md
-aiwf hash prd <area> [BR-n…]         # requirement hashes, as the `brs:` map a spec header pins
-aiwf hash spec <KEY>                 # a spec's body hash, for its tickets' `specHash`
-aiwf citations [files…]              # every cited `repo/path[:line]` exists in the clones; warns when a mapped file changed
-aiwf drift --specs <specs> <KEY>     # how far the repos a spec pins have moved; which cited files changed
-aiwf guard <policy>                  # Claude Code PreToolUse hook, written into the workspace by sync (advisory)
-aiwf jira …                          # Jira reads and writes for the skills (off while `jira.enabled: false`)
+aiwf init [SPECS_REPO]                    # start a new project: write workflow.yaml from the built-in template
+aiwf doctor [SPECS_REPO]                  # this machine's setup; given a specs repo, also its repo access and workspace
+aiwf validate [SPECS_REPO]                # workflow.yaml, every header and every gate; exit 1 on any error
+aiwf sync [SPECS_REPO]                    # clone/fast-forward the workspace, index it, write its sandbox, skills and CLAUDE.md
+aiwf hash prd <area> [BR-n…]              # requirement hashes, as the `brs:` map a spec header pins
+aiwf hash spec <SPEC>                     # a spec's body hash, for its tickets' `specHash`
+aiwf citations [files…]                   # every cited `repo/path[:line]` exists in the clones; warns when a mapped file changed
+aiwf drift <SPEC>                         # how far the repos a spec pins have moved; which cited files changed
+aiwf guard <policy>                       # Claude Code PreToolUse hook, written into the workspace by sync (advisory)
+aiwf jira …                               # Jira reads and writes for the skills (off while `jira.enabled: false`)
 ```
 
-`hash`, `citations` and `drift` take `--specs <specs>` (default `.`).
+`hash`, `citations`, `drift` and `jira` take the specs repo as `--specs <SPECS_REPO>` instead. `<SPEC>` is one spec inside it: its key (`AC-12`) or its folder name under `specs/` (`AC-12-evening-boost`).
+
+```sh
+aiwf doctor                                         # this machine only
+aiwf doctor ~/projects/pandyt/workflow/ting/specs   # also the Ting project: repo access, Jira, workspace
+cd ~/projects/pandyt/workflow/ting/specs
+aiwf sync && aiwf validate                          # Ting's workspace, then Ting's documents
+aiwf drift AC-12                                    # one spec, from inside the specs repo
+aiwf drift --specs ~/projects/pandyt/workflow/ting/specs AC-12   # the same, from anywhere
+```
 
 ### New person setup
 
 ```sh
-cargo install --path <ai-workflow>/cli          # until prebuilt binaries exist
-aiwf doctor <specs>                             # says what's missing, and how to fix it
+CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --git ssh://git@github.com/VinukaThejana/ai-workflow.git aiwf
+git clone <specs-repo-remote> ~/projects/pandyt/workflow/<project>/specs
+cd ~/projects/pandyt/workflow/<project>/specs
+aiwf doctor .                                   # says what's missing, and how to fix it
 #   e.g. an SSH alias → copy templates/user-config.yaml to ~/.config/aiwf/config.yaml and edit it
-aiwf sync <specs>
-cd <workspace> && claude
+aiwf sync
+cd ~/projects/pandyt/workflow/<project>/workspace && claude
 ```
 
-`aiwf doctor` checks git, Claude Code, CodeGraph and its telemetry setting, bubblewrap and socat on Linux, the guard hook's binary, the personal config, Jira access when enabled, the specs repo, that every repo's base branch is reachable, and whether the workspace has been synced. Failures with the same cause are reported once.
+No clone of this repo is needed to use `aiwf`: the skills, agent and workspace `CLAUDE.md` are compiled in. A new project starts with `aiwf init`, which writes `workflow.yaml` from the template built into the binary. Clone this repo only to change the tool (`cargo install --path cli`). To update, rerun the install with `--force`, then `aiwf sync`.
+
+`aiwf doctor` checks git, Claude Code, CodeGraph and its telemetry setting, bubblewrap and socat on Linux (a failure only for a project with the sandbox on), the guard hook's binary, the personal config, Jira access when enabled, the specs repo, that every repo's base branch is reachable, and whether the workspace has been synced. Failures with the same cause are reported once.
 
 Development: `cd cli && cargo test && cargo clippy --all-targets`.
 
@@ -202,6 +228,7 @@ cli/                   the `aiwf` Rust crate
   src/settings.rs      the workspace sandbox, permission rules and guard policy
   src/skills.rs        compiled-in skills and their installer
   src/workspace_doc.rs the generated workspace CLAUDE.md
+  src/init.rs          aiwf init
   src/doctor.rs        aiwf doctor
   src/guard.rs         aiwf guard
   src/jira.rs          aiwf jira
