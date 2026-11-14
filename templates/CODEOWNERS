@@ -1,4 +1,4 @@
-# Copy to .github/CODEOWNERS in a project's docs repo, then replace the teams.
+# Written by `aiwf init`. Replace the @your-org/… teams with your own (docs/docs-repo-setup.md §3).
 # Reviews are routed by path. A money change can't be told apart by path, so it needs a PR label.
 
 # Business rules: whoever owns them (tech lead or PM).

@@ -87,7 +87,13 @@ Parsing fails safe: any list item under an "Open questions" heading counts, code
 
 **Hashes:** 12 hex characters of SHA-256 over the text with trailing whitespace and surrounding blank lines removed. A BR's text runs from its `###`/`####` `BR-n` heading to the next heading of level 1–3. `aiwf hash prd <area> [BR-n…]` prints the `brs:` map; `aiwf hash spec <KEY>` prints the `specHash`.
 
-`ci/docs-check.yml` is the GitHub Actions check for a docs repo: errors fail it, and warnings become PR annotations. It needs no git history.
+`.github/workflows/docs-check.yml`, which `aiwf init` writes, is the GitHub Actions check for a docs repo: errors fail it, and warnings become PR annotations. It needs no git history, and installs exactly the aiwf version `aiwf:` names in `aiwf.yaml`, so CI and laptops agree.
+
+## Versions and ownership
+
+- **Releases are `vX.Y.Z` tags.** `aiwf update` installs the newest; `aiwf doctor` and `aiwf sync` (at most daily) say when one is out, using `git ls-remote` over the person's own SSH access. `CHANGELOG.md` says what each docs repo must change for a breaking release.
+- **A docs repo names the oldest aiwf it works with** (`aiwf:` in `aiwf.yaml`). It's checked before the rest of the file, so an old build says "run `aiwf update`" instead of failing on fields it doesn't know.
+- **`aiwf init` files have owners.** Project files (`aiwf.yaml`, `ARCHITECTURE.md`, `CODEOWNERS`) are written once and never touched again. The CI check is aiwf's: it starts with a `# Managed by aiwf.` marker, re-running `aiwf init` refreshes it, and `aiwf doctor` warns when it's stale. Skills and the workspace CLAUDE.md work the same way, rewritten by every sync.
 
 ## Evidence checks
 
@@ -115,7 +121,8 @@ ai-workflow/
 │       ├── guard.rs         aiwf guard: advisory Bash hook (the sandbox is the boundary)
 │       ├── skills.rs        compiled-in skills, shared reference and agents, installed by sync
 │       ├── workspace_doc.rs the generated workspace CLAUDE.md
-│       ├── init.rs          aiwf init: a new project's aiwf.yaml from the built-in template
+│       ├── init.rs          aiwf init: the docs repo scaffold; project-owned vs managed files
+│       ├── release.rs       versions, the newest release tag, aiwf update
 │       ├── doctor.rs        aiwf doctor: setup checks for a new person
 │       └── jira.rs          aiwf jira: show, comment, transition, create (when enabled)
 ├── skills/                  skill sources, compiled into aiwf
@@ -124,12 +131,14 @@ ai-workflow/
 │   ├── workspace-sync/
 │   ├── _reference/          documents.md, question-rounds.md, fresh-review.md, jira.md, jira-off.md, branches.md
 │   └── _agents/             fresh-reviewer.md
-├── templates/               aiwf.yaml, user-config.yaml, workspace-CLAUDE.md, CODEOWNERS
-├── ci/docs-check.yml       CI check for a project's docs repo
-└── docs/                    DESIGN.md, docs-repo-setup.md
+├── templates/               what aiwf init writes (aiwf.yaml, ARCHITECTURE.md, CODEOWNERS, docs-check.yml),
+│                            user-config.yaml, workspace-CLAUDE.md
+├── INSTALL.md               the setup guide an agent follows
+├── CHANGELOG.md
+└── docs/                    REFERENCE.md, DESIGN.md, docs-repo-setup.md
 ```
 
-**Commands:** `aiwf init [specs]`, `aiwf doctor [specs]`, `aiwf validate [specs]`, `aiwf sync <specs>`, `aiwf hash prd|spec`, `aiwf citations`, `aiwf drift <KEY>`, `aiwf jira …`, and `aiwf guard <policy>` (the hook).
+**Commands:** `aiwf init [docs] | --user`, `aiwf update`, `aiwf doctor [docs]`, `aiwf validate [docs]`, `aiwf sync [docs]`, `aiwf hash prd|spec`, `aiwf citations`, `aiwf drift <KEY>`, `aiwf jira …`, and `aiwf guard <policy>` (the hook).
 
 ### Folder layout
 

@@ -91,9 +91,9 @@ fn reference_is_replaced_wholesale_on_each_install() {
 
 #[test]
 fn a_project_with_jira_off_gets_the_jira_off_reference() {
-    let yaml = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../templates/aiwf.yaml")).unwrap();
-    let on: aiwf::schema::WorkflowConfig = serde_norway::from_str(&yaml).unwrap();
-    let off: aiwf::schema::WorkflowConfig = serde_norway::from_str(&yaml.replace("enabled: true", "enabled: false")).unwrap();
+    let yaml = aiwf::init::workflow_template(); // Jira is off in the template
+    let off: aiwf::schema::WorkflowConfig = serde_norway::from_str(&yaml).unwrap();
+    let on: aiwf::schema::WorkflowConfig = serde_norway::from_str(&yaml.replacen("enabled: false", "enabled: true", 1)).unwrap();
     let jira = |config| aiwf::skills::project_reference(config).into_iter().find(|(name, _)| *name == "jira.md").unwrap().1;
     assert!(jira(&on).contains("aiwf jira --docs"));
     assert!(jira(&off).starts_with("# Jira (off for"));

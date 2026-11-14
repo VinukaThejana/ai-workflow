@@ -6,7 +6,7 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 fn template() -> String {
-    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../templates/aiwf.yaml")).unwrap()
+    aiwf::init::workflow_template()
 }
 
 /// A docs repo containing only `aiwf.yaml`.

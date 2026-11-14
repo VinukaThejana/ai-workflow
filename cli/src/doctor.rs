@@ -6,7 +6,9 @@ use crate::git::{first_line, git};
 use crate::issues::Level;
 use crate::schema::{UserConfig, WorkflowConfig};
 use crate::sync::{STATE_FILE, WorkspaceState};
+use crate::release::{self, Version, latest_release};
 use crate::validate::validate_docs_repo;
+use crate::init;
 use std::path::Path;
 use std::process::Command;
 
@@ -60,6 +62,7 @@ pub fn run_doctor(docs: Option<&Path>, user_config_path: &Path) -> Vec<Check> {
             UserConfig::default()
         }
     };
+    checks.push(check_release(&user));
 
     if let Some(docs) = docs {
         checks.extend(check_project(docs, &user, user_config_path));
@@ -91,6 +94,7 @@ fn check_project(docs: &Path, user: &UserConfig, user_config_path: &Path) -> Vec
         )
     });
 
+    checks.extend(check_docs_files(&config, docs));
     checks.extend(check_reachable(&config, user, user_config_path));
     checks.push(check_workspace(&config, user, docs));
     checks.extend(check_hook_binary(&config, user));
@@ -102,6 +106,51 @@ fn check_project(docs: &Path, user: &UserConfig, user_config_path: &Path) -> Vec
             Status::Warn,
             "the workspace sandbox is off for this project (sandbox.enabled: false): Bash in the workspace can reach the network and read any file; only the permission rules and the guard hook apply",
         ));
+    }
+    checks
+}
+
+/// Whether this aiwf is the newest release. Never a failure: an old build still works.
+fn check_release(user: &UserConfig) -> Check {
+    let current = Version::current();
+    match latest_release(&release::source(user)) {
+        Ok(Some(latest)) if latest > current => {
+            Check::new(Status::Warn, format!("aiwf {latest} is out (you have {current}): run `aiwf update`"))
+        }
+        Ok(Some(_)) => Check::new(Status::Ok, format!("aiwf {current} is the newest release")),
+        Ok(None) => Check::new(Status::Warn, format!("no aiwf release is tagged yet, so `aiwf update` and the CI check can't install one; you have {current}")),
+        Err(reason) => Check::new(Status::Warn, format!("can't check for a newer aiwf ({reason}); you have {current}")),
+    }
+}
+
+/// The docs repo files a project needs beyond a valid config: the version line older builds
+/// read, the architecture map the skills read, and an up-to-date CI check.
+fn check_docs_files(config: &WorkflowConfig, docs: &Path) -> Vec<Check> {
+    let mut checks = Vec::new();
+    if config.aiwf.is_none() {
+        checks.push(Check::new(
+            Status::Warn,
+            format!("aiwf.yaml doesn't name its aiwf version: add `aiwf: \"{}\"` at the top, so older builds stop with a clear message and CI installs this version", Version::current()),
+        ));
+    }
+    if !docs.join("ARCHITECTURE.md").is_file() {
+        checks.push(Check::new(
+            Status::Warn,
+            "no ARCHITECTURE.md: the skills read it before every investigation. `aiwf init` writes a skeleton to fill in",
+        ));
+    }
+    let ci = init::scaffold(".github/workflows/docs-check.yml");
+    match std::fs::read_to_string(docs.join(ci.path)) {
+        Err(_) => checks.push(Check::new(Status::Warn, format!("no CI check ({}): run `aiwf init` to add it", ci.path))),
+        Ok(existing) if existing.starts_with(init::MANAGED_MARKER) && existing != ci.render() => checks.push(Check::new(
+            Status::Warn,
+            format!("{} differs from this aiwf's copy: run `aiwf init` to refresh it", ci.path),
+        )),
+        Ok(existing) if !existing.starts_with(init::MANAGED_MARKER) => checks.push(Check::new(
+            Status::Warn,
+            format!("{} isn't aiwf's (no `{}` line), so `aiwf init` won't refresh it. If it's an old copy, delete it and run `aiwf init`", ci.path, init::MANAGED_MARKER),
+        )),
+        Ok(_) => {}
     }
     checks
 }

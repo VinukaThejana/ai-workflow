@@ -1,107 +1,116 @@
 # Installing aiwf: a guide for agents
 
-You're setting up `aiwf` on a person's machine. Work through the steps in order. Each step ends on a **Done when**; don't move on until it holds. Steps marked **Person** need something only they can do: ask, wait for their reply, then verify it yourself.
+You're setting up `aiwf` on a person's machine. Work through the steps in order. Each step ends on a **Done when**; don't move on until it holds. Steps marked **Person** need something only they can do: tell them exactly what to do, wait for their reply, then verify it yourself.
 
 **Ground rules**
 - Run the commands yourself. Hand the person only the **Person** steps.
-- Ask before every git write, every file deletion, and before creating any remote repo.
+- A command that asks for input (a `sudo` password, a passphrase, a browser login) or opens a window is a **Person** step: give them the exact command to run **in a separate terminal window**, and wait. The `!` prefix in Claude Code can't answer prompts.
+- Ask before every git write, every file deletion, and before creating anything on GitHub.
 - Leave `.env*` files, keys, tokens and credential pages unread. Secrets the person sets go in their own shell profile, never in a file you write.
 - `aiwf doctor` is the source of truth. A `fail` line names its own fix: apply it and run doctor again.
 
-Paths below use the standard layout: `~/projects/pandyt/workflow/<project>/docs` for a project's docs repo, and `~/projects/pandyt/workflow/<project>/workspace` for its agent workspace. **`DOCS_REPO`** in any `aiwf` command means that docs repo folder (the one with `aiwf.yaml`), never a single spec.
+Paths below use the standard layout: `~/projects/pandyt/workflow/<project>/docs` for a project's **docs repo** (`aiwf.yaml`, `ARCHITECTURE.md`, `prds/`, `specs/`), and `~/projects/pandyt/workflow/<project>/workspace` for its agent workspace. This guide sits in a clone of ai-workflow at `~/.cache/aiwf-install`; the other files it names are there too.
 
-## 1. The machine (every person, once)
+## 0. Which case
 
-1. **Install the tools.** Check each with `command -v`, and install only what's missing:
-   - git, from the system package manager.
-   - Claude Code: see https://code.claude.com/docs/en/setup. **Person:** run `claude` once and log in.
-   - Rust, through rustup: `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y`.
-   - CodeGraph: `curl -fsSL https://raw.githubusercontent.com/colbymchenry/codegraph/main/install.sh | sh`. Then run `codegraph telemetry off`, because it will index client code.
-   - Linux only, and only for a project with the sandbox on: `bubblewrap` and `socat` (`pacman -S bubblewrap socat`, `apt install bubblewrap socat`, or `dnf install bubblewrap socat`). macOS needs nothing extra.
+Ask the person one question: are they **joining** a project that already has a docs repo, or **starting** a new one?
+- **Joining:** also ask for the docs repo's SSH URL and the project's name, and whether the project lead has given them access to its repos.
+- **Starting:** the project's decisions come in §2b.
 
-   Installers add to `PATH` for new shells only. Run later commands with the full path, or source the profile the installer names.
-   - **Done when** `git --version`, `claude --version`, `cargo --version` and `codegraph --version` all print a version.
+- **Done when** you know the case, and for joining, the docs repo URL.
 
-2. **Check GitHub access.** **Person:** they need read access to `VinukaThejana/ai-workflow` (ask Vinuka to add them as a collaborator) and to every repo of the project. Verify:
+## 1. The machine (once per person)
+
+1. **Build tools and git.** Check `git --version` and `cc --version`.
+   - macOS: **Person:** `xcode-select --install`, then accept the dialog. It provides both.
+   - Linux, **Person:** one of `sudo apt install build-essential git`, `sudo dnf install gcc git`, `sudo pacman -S base-devel git`.
+   - **Done when** both print a version.
+
+2. **SSH access to GitHub.** Run `ssh -T -o StrictHostKeyChecking=accept-new -o BatchMode=yes git@github.com`. It exits 1 even on success; read its output.
+   - `Hi <name>! You've successfully authenticated`: done. Check the host key you just accepted is GitHub's: every fingerprint `ssh-keygen -lF github.com` lists must be one GitHub publishes: `SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU` (ED25519), `SHA256:p2QAMXNIC1TJYWeIOttrVc98/R1BUFWu3/LiyKgUfQM` (ECDSA) or `SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s` (RSA). If one isn't, stop and tell the person.
+   - `Permission denied (publickey)`: either they have no key on GitHub, or their key has a passphrase that no SSH agent holds. **Person:** if `~/.ssh/id_ed25519` doesn't exist, create it with `ssh-keygen -t ed25519` (they choose the passphrase), and add the contents of `~/.ssh/id_ed25519.pub` at https://github.com/settings/ssh/new. Then load it once: `ssh-add --apple-use-keychain ~/.ssh/id_ed25519` on macOS (the keychain keeps it across restarts), `ssh-add ~/.ssh/id_ed25519` on Linux. Retry.
+   - If they reach GitHub through an SSH host alias (a `Host github.com-work` entry in `~/.ssh/config`), use that host instead of `github.com` in every URL in this guide, and note it for step 6.
+   - **Done when** GitHub greets them by name.
+
+3. **Access to the repos.** Run `git ls-remote git@github.com:VinukaThejana/ai-workflow.git HEAD`, and for joining, `git ls-remote <docs repo URL> HEAD`.
+   - "Repository not found" means no access. **Person:** ask Vinuka for ai-workflow (a collaborator invite, accepted at https://github.com/notifications), or the project lead for the docs repo.
+   - **Done when** each prints a commit.
+
+4. **Tools.** Check each with `command -v`, and install only what's missing:
+   - Rust 1.88 or newer. If `cargo --version` is older (a distro package often is), or missing, install rustup: `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y`, then `. "$HOME/.cargo/env"`. With rustup already there, `rustup update stable`.
+   - Claude Code: you're probably running in it already. If not, see https://code.claude.com/docs/en/setup; **Person:** run `claude` once and log in.
+   - CodeGraph: `curl -fsSL https://raw.githubusercontent.com/colbymchenry/codegraph/main/install.sh | sh`, then `codegraph telemetry off`, because it will index client code. It installs into `~/.local/bin`, which isn't on `PATH` everywhere (macOS especially).
+
+   New tools must be on `PATH` in the person's own shells, not just yours: check with `$SHELL -ilc 'command -v cargo codegraph'`. If one is missing there, ask, then add the folder (`~/.cargo/bin` or `~/.local/bin`) to their shell profile (`~/.zshrc` or `~/.bashrc`) with `export PATH="$HOME/.local/bin:$PATH"`.
+   - **Done when** `$SHELL -ilc 'cargo --version && codegraph --version'` prints both, and cargo is 1.88 or newer.
+
+5. **Install aiwf**, at the newest release:
    ```sh
-   git ls-remote git@github.com:VinukaThejana/ai-workflow.git HEAD
+   git ls-remote --tags --refs ssh://git@github.com/VinukaThejana/ai-workflow.git | sed 's|.*refs/tags/||' | sort -V | tail -1
+   CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --locked --git ssh://git@github.com/VinukaThejana/ai-workflow.git --tag <that tag> aiwf
    ```
-   If the person reaches work repos through an SSH host alias (a `Host github.com-work` entry in `~/.ssh/config`), note it for step 4.
-   - **Done when** `git ls-remote` prints a commit.
+   If the first command prints nothing, no release is tagged yet: leave out `--tag <that tag>` to install the latest `main`, and tell the person. The build takes a few minutes. `CARGO_NET_GIT_FETCH_WITH_CLI` makes cargo use the person's own git and SSH key, which a private repo needs.
+   - **Done when** `$SHELL -ilc 'aiwf --version'` prints a version.
 
-3. **Install aiwf:**
-   ```sh
-   CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --git ssh://git@github.com/VinukaThejana/ai-workflow.git aiwf
-   ```
-   `CARGO_NET_GIT_FETCH_WITH_CLI` makes cargo fetch with the person's own git and SSH key, which a private repo needs. If `aiwf` isn't found afterwards, cargo's bin folder (`$CARGO_HOME/bin`, by default `~/.cargo/bin`) isn't on `PATH`.
-   - **Done when** `aiwf --version` prints a version.
-
-4. **Write the personal config, only if needed.** Check `aiwf doctor` (no argument) first. The config lives at `~/.config/aiwf/config.yaml` and is never committed. Start from the template:
-   ```sh
-   mkdir -p ~/.config/aiwf
-   gh api repos/VinukaThejana/ai-workflow/contents/templates/user-config.yaml -H 'Accept: application/vnd.github.raw' > ~/.config/aiwf/config.yaml
-   ```
-   Then keep only the parts that apply, and delete the rest:
-   - `remoteRewrites`: when the repo URLs in a project's `aiwf.yaml` only work through the SSH alias from step 2.
-   - `jira.email`: when the project has Jira on. **Person:** they create an API token at id.atlassian.com and add `export AIWF_JIRA_TOKEN=…` to their shell profile.
+6. **Personal config, only if needed.** Most people need none. Write it with `aiwf init --user` (it lands at `~/.config/aiwf/config.yaml`), keep only what applies, and delete the rest:
+   - `remoteRewrites`: when they use an SSH host alias (step 2). Add one rewrite for the project's GitHub org, and one for `ssh://git@github.com/`, so `aiwf update` works.
+   - `jira.email`: only when the project has Jira on. **Person:** they create an API token at https://id.atlassian.com/manage-profile/security/api-tokens and add `export AIWF_JIRA_TOKEN=…` to their shell profile.
    - `workspaces`: when they want a workspace somewhere other than the shared default.
    - **Done when** `aiwf doctor` shows no `fail` line.
 
-## 2. The project
+## 2a. Joining a project
 
-Ask the person which case applies: **joining** a project that already has a docs repo, or **starting** a new one.
-
-### 2a. Joining an existing project
-
-1. **Clone the docs repo.** **Person:** they give its remote URL.
+1. **Clone the docs repo:**
    ```sh
-   git clone <docs-remote> ~/projects/pandyt/workflow/<project>/docs
+   git clone <docs repo URL> ~/projects/pandyt/workflow/<project>/docs
    cd ~/projects/pandyt/workflow/<project>/docs
    ```
-2. **Run doctor on the project:** `aiwf doctor .`. Fix each `fail` and rerun. Read every `warn` line to the person: they're true, and some need a decision.
-   - **Done when** there are no `fail` lines.
-3. **Sync:** `aiwf sync`. This clones every repo into the workspace, indexes it, and installs the skills and safety settings. A skipped repo means an access problem: go back to step 1.2 or 1.4.
-   - **Done when** `aiwf sync` exits 0.
-4. **Open the workspace.** **Person:** `cd ~/projects/pandyt/workflow/<project>/workspace && claude`, and trust the folder when asked. The skills (`/ask`, `/prd`, `/spec`, `/bug-spec`, `/tickets`) appear only in that folder.
-   - **Done when** typing `/prd` there offers the skill.
+2. **Run `aiwf doctor`** there; inside a docs repo it checks the project too. Fix each `fail` and rerun:
+   - "this project needs aiwf X or newer": run `aiwf update`.
+   - bubblewrap or socat missing (Linux, sandbox on): **Person:** `sudo apt install bubblewrap socat` (or `dnf`/`pacman`).
+   - a repo it can't reach: **Person:** ask the project lead for access, or add a rewrite (§1 step 6).
 
-### 2b. Starting a new project
+   Read every `warn` line to the person: they're true, and some need a decision.
+   - **Done when** there are no `fail` lines.
+3. **Sync:** `aiwf sync`. It clones every repo into the workspace, indexes it, and installs the skills and safety settings. It ends by printing the workspace folder.
+   - **Done when** `aiwf sync` exits 0.
+4. **Hand off** (below).
+
+## 2b. Starting a new project
 
 1. **Collect the decisions.** **Person:** confirm each one:
    - the project id (lowercase, e.g. `acme`);
    - every repo the agent may read, with its SSH remote and base branch;
    - the layers, i.e. the kinds of contract a spec defines (db, api, mobile…), and which repos each covers. Draft these from the repos' languages and roles, then confirm;
-   - whether the workspace sandbox is on (`sandbox.enabled`);
-   - whether Jira is on, and if so its site and project key.
+   - whether the workspace sandbox is on (`sandbox.enabled`). On Linux it needs bubblewrap and socat (**Person**, as in §2a step 2);
+   - whether Jira is on, and if so its site and project key;
+   - where the docs repo will live on GitHub: the owner (an org such as `Edine-Services`, or their account) and the name (default `<project>-docs`).
 2. **Create the docs repo.** Ask before `git init`:
    ```sh
    mkdir -p ~/projects/pandyt/workflow/<project>/docs && cd $_
    git init -b main
    aiwf init
    ```
-   `aiwf init` writes `aiwf.yaml` from the template built into the installed `aiwf`. Replace every example value (`example`, `example-org`, `example-api`…) with the step 1 decisions. The comments explain each field. The untouched template already passes `aiwf validate`, so validation alone doesn't prove you're done.
-   - **Done when** no example value is left, `aiwf validate` reports 0 errors, and `aiwf doctor .` reaches every repo.
-3. **Sync,** as in 2a step 3.
-4. **Write the architecture map.** This is `ARCHITECTURE.md` at the root of the docs repo, plus `architecture/*.md` for detail. The skills read it before every investigation. It needs these `##` sections:
-   - **Hard rules**
-   - **Money**
-   - **Data model and ownership**
-   - **How services communicate**
-   - **Clients**
-   - **Where things live**
-   - **Known contradictions**
-
-   Draft it from the code in the workspace, using CodeGraph (`codegraph explore -p <repo> "…"`). Cite each claim as `repo/path:line`, and record each repo's commit under `mappedAt:` in the header.
+   `aiwf init` writes `aiwf.yaml`, an `ARCHITECTURE.md` skeleton, `prds/`, `specs/`, `architecture/`, `.github/CODEOWNERS` and the CI check, all from the templates built into `aiwf`. Fill `aiwf.yaml` with the step 1 decisions; its comments explain each field. While Jira is off, its block can keep the example values. The untouched template already passes `aiwf validate`, so validation alone doesn't prove you're done.
+   - **Done when** no `example` value is left outside the Jira block, `aiwf validate` reports 0 errors, and `aiwf doctor` reaches every repo.
+3. **Sync,** as in §2a step 3.
+4. **Write the architecture map.** Fill in the `ARCHITECTURE.md` skeleton, with detail in `architecture/<topic>.md`. Keep its seven `##` sections: the skills look them up by heading. Draft it from the code in the workspace, using CodeGraph (`codegraph explore -p <workspace>/<repo> "…"`: `-p` takes the clone's path). Cite each claim as `repo/path:line`, and record each repo's synced commit under `mappedAt:` in the header (from `<workspace>/.aiwf/state.json`).
    **Person:** they review every hard rule. They know facts the code doesn't show, such as which environment serves real customers.
-   - **Done when** `aiwf citations` reports 0 errors, and the person has approved the hard rules.
-5. **Commit.** Ask first, then commit `aiwf.yaml`, `ARCHITECTURE.md` and `architecture/`. Hosting the docs repo is the person's decision. Ask; never create a remote repo on your own.
-6. **Open the workspace,** as in 2a step 4.
+   - **Done when** `aiwf citations` reports 0 errors, `aiwf validate` gives no `ARCHITECTURE.md` warning, and the person has approved the hard rules.
+5. **Commit.** Ask first, then commit everything on `main`.
+6. **Put it on GitHub.** Ask: "Should I create the GitHub repo `<owner>/<name>` for you, as a private repo, and push this commit?"
+   - **Yes:** check `gh auth status`. If `gh` is missing, **Person:** install it (`brew install gh` on macOS; see https://cli.github.com for Linux). If it's logged out, **Person:** `gh auth login`, in their own terminal. Then follow `docs/docs-repo-setup.md` §1.
+   - **No:** show them §1 of that page to do by hand, and wait until it's pushed.
+7. **Finish the GitHub setup:** `docs/docs-repo-setup.md` §2 to §4: the CI deploy key, CODEOWNERS teams, then branch protection. Ask before each command. If the person isn't an admin of ai-workflow, the deploy key's public half goes to Vinuka (**Person**). If GitHub refuses branch protection because of the plan, tell the person and move on.
+   - **Done when** the CI check passes on GitHub (`gh workflow run docs-check --repo <owner>/<name>`, then `gh run watch`), and protection is on or the person knows why not.
+8. **Hand off** (below).
 
 ## Hand-off
 
 End with a short report:
-- the version of each tool you installed;
+- the version of each tool you installed, and `aiwf --version`;
 - the last `aiwf doctor` result, with any remaining `warn` lines;
-- what the person still has to do: the **Person** steps they haven't done yet, and committing or hosting anything you left uncommitted.
+- what the person still has to do: **Person** steps they haven't done, and anything you left uncommitted or unpushed;
+- how to start: `cd <the workspace folder aiwf sync printed> && claude`, in a **new** Claude Code session. The skills exist only there. Then point them to **Daily use** in the README (`~/.cache/aiwf-install/README.md`) for the first `/ask` or `/prd`.
 
-To update later: rerun the step 1.3 install command with `--force`, then run `aiwf sync` in each docs repo.
+Later, `aiwf update` installs a newer release; then `aiwf sync` in each docs repo.

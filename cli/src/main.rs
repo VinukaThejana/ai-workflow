@@ -1,4 +1,5 @@
-use aiwf::config::{load_user_config, load_workflow_config, user_config_path};
+use aiwf::config::{CONFIG_FILE, load_user_config, load_workflow_config, user_config_path};
+use aiwf::release::{Version, install_command, latest_release, latest_release_cached};
 use aiwf::doctor::{Status, run_doctor};
 use aiwf::guard::{GuardPolicy, check_command};
 use aiwf::issues::Level;
@@ -34,20 +35,30 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Start a new project: write aiwf.yaml into its docs repo from the template built into
-    /// this aiwf. Never overwrites an existing file. Joining an existing project? Clone its docs
-    /// repo instead; its aiwf.yaml is already there.
+    /// Set up a docs repo: aiwf.yaml, an ARCHITECTURE.md skeleton, the prds/, specs/ and
+    /// architecture/ folders, CODEOWNERS and the CI check. Safe to run again: it adds what's
+    /// missing, refreshes the CI check to this aiwf's copy, and never touches the project's own
+    /// files. With --user, writes your personal config template instead.
     #[command(after_help = "\
 Examples:
   mkdir -p ~/projects/pandyt/workflow/acme/docs && cd $_
-  aiwf init                                         write ./aiwf.yaml
+  aiwf init                                         set up this folder as acme's docs repo
   aiwf init ~/projects/pandyt/workflow/acme/docs    the same, from anywhere
+  aiwf init                                         after `aiwf update`: refresh the CI check
+  aiwf init --user                                  write ~/.config/aiwf/config.yaml to edit
 
-Then fill it in (each field is explained in its comments) and run `aiwf validate` until it reports 0 errors.")]
+Joining a project? Clone its docs repo instead; everything is already there.")]
     Init {
         #[arg(default_value = ".", value_name = "DOCS_REPO", help = DOCS_REPO_HELP)]
         docs: PathBuf,
+        /// Write your personal config template (~/.config/aiwf/config.yaml, or $AIWF_CONFIG)
+        /// instead. Needed only for an SSH alias, Jira, or a workspace in another place.
+        #[arg(long, conflicts_with = "docs")]
+        user: bool,
     },
+    /// Install the newest aiwf release (a vX.Y.Z tag on GitHub), then tell you to run
+    /// `aiwf sync` so your workspaces get its skills.
+    Update,
     /// Check a docs repo's aiwf.yaml, PRD, spec and ticket headers. Exits 1 on any error.
     #[command(after_help = "\
 Examples:
@@ -76,15 +87,15 @@ The workspace it fills is the `workspace` in that repo's aiwf.yaml (or your pers
         policy: PathBuf,
     },
     /// Check this machine's setup: tools, personal config and, given a docs repo, that
-    /// project's config, repo access and workspace. Run it first. Exits 1 on any failure.
+    /// project's config, repo access and workspace. Run inside a docs repo, it checks that
+    /// project too. Run it first. Exits 1 on any failure.
     #[command(after_help = "\
 Examples:
-  aiwf doctor                                         this machine only: tools and personal config
-  aiwf doctor .                                       also the project whose docs repo you're in
+  aiwf doctor                                         this machine; inside a docs repo, that project too
   aiwf doctor ~/projects/pandyt/workflow/acme/docs    also the acme project: repo access, Jira, workspace")]
     Doctor {
-        /// The project's docs repo: the folder with aiwf.yaml, not a single spec. Leave it
-        /// out to check only this machine.
+        /// The project's docs repo: the folder with aiwf.yaml. Leave it out to check this
+        /// machine, plus the docs repo you're in, if any.
         #[arg(value_name = "DOCS_REPO")]
         docs: Option<PathBuf>,
     },
@@ -198,11 +209,17 @@ fn jira_key(value: &str) -> Result<String, String> {
 
 fn main() -> ExitCode {
     match Cli::parse().command {
-        Cmd::Init { docs } => init(&docs),
+        Cmd::Init { docs, user: false } => init(&docs),
+        Cmd::Init { user: true, .. } => init_user(),
+        Cmd::Update => update(),
         Cmd::Validate { docs } => validate(&docs),
         Cmd::Sync { docs } => sync(&docs),
         Cmd::Guard { policy } => guard(&policy),
-        Cmd::Doctor { docs } => doctor(docs.as_deref()),
+        Cmd::Doctor { docs } => {
+            // Inside a docs repo, check that project too.
+            let here = Path::new(CONFIG_FILE).is_file().then(|| PathBuf::from("."));
+            doctor(docs.or(here).as_deref())
+        }
         Cmd::Citations { docs, files } => citations(&docs, &files),
         Cmd::Hash { docs, what } => match hash(&docs, what) {
             Ok(()) => ExitCode::SUCCESS,
@@ -348,14 +365,88 @@ fn doctor(docs: Option<&Path>) -> ExitCode {
 }
 
 fn init(docs: &Path) -> ExitCode {
-    match aiwf::init::write_workflow_template(docs) {
+    let outcomes = match aiwf::init::init_docs_repo(docs) {
+        Ok(outcomes) => outcomes,
+        Err(error) => {
+            eprintln!("error   {error:#}");
+            return ExitCode::FAILURE;
+        }
+    };
+    for (path, outcome) in &outcomes {
+        let why = match outcome {
+            aiwf::init::Outcome::Kept if aiwf::init::SCAFFOLD.iter().any(|file| file.path == path && file.owner == aiwf::init::Owner::Managed) => {
+                "  (no aiwf marker: it's your own file; delete it to get aiwf's copy)"
+            }
+            _ => "",
+        };
+        println!("{:<9} {path}{why}", outcome.label());
+    }
+    let created_config = outcomes.iter().any(|(path, outcome)| path == CONFIG_FILE && *outcome == aiwf::init::Outcome::Created);
+    if created_config {
+        println!(
+            "\nnext: fill in aiwf.yaml (its comments explain each field), then run `aiwf validate {}` until it reports 0 errors",
+            docs.display()
+        );
+    }
+    ExitCode::SUCCESS
+}
+
+fn init_user() -> ExitCode {
+    match aiwf::init::write_user_config(&user_config_path()) {
         Ok(path) => {
             println!("wrote {}", path.display());
-            println!("next: fill it in (its comments explain each field), then run `aiwf validate {}`", docs.display());
+            println!("next: keep only the parts you need (its comments explain each), then run `aiwf doctor`");
             ExitCode::SUCCESS
         }
         Err(error) => {
             eprintln!("error   {error:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Installs the newest release with cargo, from this person's (rewritten) source URL.
+fn update() -> ExitCode {
+    let user = match load_user_config(&user_config_path()) {
+        Ok(user) => user,
+        Err(issue) => {
+            eprintln!("error   {issue}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let source = aiwf::release::source(&user);
+    let latest = match latest_release(&source) {
+        Ok(Some(latest)) => latest,
+        Ok(None) => {
+            eprintln!("error   {source} has no vX.Y.Z release tags yet");
+            return ExitCode::FAILURE;
+        }
+        Err(reason) => {
+            eprintln!("error   can't reach {source}: {reason}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let current = Version::current();
+    if latest <= current {
+        println!("aiwf {current} is the newest release.");
+        return ExitCode::SUCCESS;
+    }
+    println!("updating aiwf {current} → {latest}:\n  {}\n", install_command(&source, latest));
+    let status = std::process::Command::new("cargo")
+        .args(["install", "--locked", "--force", "--git", &source, "--tag", &format!("v{latest}"), "aiwf"])
+        .env("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
+        .status();
+    match status {
+        Ok(status) if status.success() => {
+            println!("\nupdated to aiwf {latest}. next: run `aiwf sync` in each docs repo, so its workspace gets the new skills, and `aiwf init` there if CHANGELOG.md says the CI check changed");
+            ExitCode::SUCCESS
+        }
+        Ok(_) => {
+            eprintln!("error   cargo install failed; see its output above");
+            ExitCode::FAILURE
+        }
+        Err(error) => {
+            eprintln!("error   can't run cargo ({error}); is Rust installed?");
             ExitCode::FAILURE
         }
     }
@@ -408,6 +499,12 @@ fn sync(docs: &Path) -> ExitCode {
     }
     let skipped = results.iter().filter(|result| result.is_skipped()).count();
     println!("\n{} synced, {skipped} skipped", results.len() - skipped);
+    if let Some(latest) = latest_release_cached(&aiwf::release::source(&user))
+        && latest > Version::current()
+    {
+        println!("\naiwf {latest} is out (you have {}): run `aiwf update`, then sync again", Version::current());
+    }
+    println!("\nnext: cd {} && claude", workspace.display());
     if skipped > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 

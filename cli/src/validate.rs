@@ -44,7 +44,34 @@ pub fn validate_docs_repo(root: &Path) -> Vec<Issue> {
     issues.extend(check_specs(&specs, &config));
     issues.extend(check_tickets(&tickets, &specs, &config));
     issues.extend(crate::gates::check_gates(&prds, &specs, &tickets));
+    issues.extend(check_architecture_sections(root));
     issues
+}
+
+/// The `##` sections of `ARCHITECTURE.md` the skills look up by name (`documents.md` lists what
+/// each holds). A heading counts when it contains the name, e.g. "Money: who owns it".
+pub const ARCHITECTURE_SECTIONS: &[&str] = &[
+    "Hard rules",
+    "Money",
+    "Data model and ownership",
+    "How services communicate",
+    "Clients",
+    "Where things live",
+    "Known contradictions",
+];
+
+/// Warns for each section the skills need that `ARCHITECTURE.md` lacks. A repo without the file
+/// gets no warning here: `aiwf doctor` reports that, since a new project starts without one.
+fn check_architecture_sections(root: &Path) -> Vec<Issue> {
+    const FILE: &str = "ARCHITECTURE.md";
+    let Ok(text) = std::fs::read_to_string(root.join(FILE)) else { return Vec::new() };
+    let headings: Vec<String> =
+        text.lines().filter_map(|line| line.strip_prefix("## ")).map(str::to_lowercase).collect();
+    ARCHITECTURE_SECTIONS
+        .iter()
+        .filter(|section| !headings.iter().any(|heading| heading.contains(&section.to_lowercase())))
+        .map(|section| Issue::warning(FILE, format!("has no `## {section}` section; the skills look it up by that heading")))
+        .collect()
 }
 
 fn check_config(config: &WorkflowConfig) -> Vec<Issue> {

@@ -27,7 +27,7 @@ fn section(body: &str, heading: &str) -> String {
 fn documents_built_from_the_templates_pass_validation() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    write(root, "aiwf.yaml", &source("templates/aiwf.yaml"));
+    write(root, "aiwf.yaml", &aiwf::init::workflow_template());
 
     // PRD: the author names the area and the requirement, and approves it.
     let prd = source("skills/prd/template.md")

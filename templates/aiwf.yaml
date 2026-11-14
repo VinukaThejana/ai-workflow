@@ -1,18 +1,32 @@
-# aiwf.yaml: lives at the root of a project's docs repo (e.g. ting-docs).
-# Written by `aiwf init`. Replace the example values, then run:
-#   aiwf validate
+# aiwf.yaml: the project's settings for aiwf, at the root of its docs repo.
+# Written by `aiwf init`. Replace every `example` value, then run `aiwf validate` until it
+# reports 0 errors, and `aiwf doctor` to check every repo is reachable.
 
-# Short id for the project. Also names its agent workspace folder.
+# The oldest aiwf this project works with. Older builds stop with "run `aiwf update`", and the
+# CI check installs exactly this version. Raise it when the project needs a newer aiwf.
+aiwf: "{{aiwf_version}}"
+
+# Short lowercase id for the project, e.g. `ting`. Names its workspace and its personal settings.
 project: example
 
-# Agent-only folder of clean clones. Developers never work in it.
+# Where `aiwf sync` puts the agent's read-only clones of the repos below. Everyone shares this
+# default; a person can override it in their own ~/.config/aiwf/config.yaml (`workspaces:`).
+# Developers never work in these clones; they're context for the agent only.
 workspace: ~/projects/pandyt/workflow/example/workspace
 
-# The docs repo itself: approved PRDs and specs are the ones merged into this branch.
+# This docs repo. "Approved" means merged into this branch: /spec builds only on PRDs there,
+# and /tickets only on specs there.
 docs:
   baseBranch: main
 
-# Every repo the agent may read. `name` is the folder name inside the workspace.
+# Every repo the agent may read. Add one entry per repo, and leave out repos it shouldn't see.
+#   name        the folder name in the workspace; usually the repo's own name
+#   remote      the SSH clone URL, the same for everyone (personal SSH aliases go in
+#               ~/.config/aiwf/config.yaml as `remoteRewrites`)
+#   baseBranch  the branch new work starts from (often `development` or `main`); the agent
+#               reads this branch, and specs pin its commits
+#   language    the main language, e.g. typescript, go, dart, rust (shown to the agent)
+#   role        optional, free text: backend, library, mobile, web… (shown to the agent)
 repos:
   - name: example-api
     remote: git@github.com:example-org/example-api.git
@@ -30,8 +44,14 @@ repos:
     language: dart
     role: mobile
 
-# Layers: the kinds of contract a spec defines. The spec gets one Contract section
-# per layer, and tickets are grouped by layer. `qa` is reserved for the integration ticket.
+# Layers: the kinds of contract a spec defines, e.g. database, API, events, each client app.
+# A spec has one Contract section per layer it touches, and every ticket belongs to one layer.
+#   id          short lowercase id; `qa` is reserved for the integration ticket
+#   name        shown in specs
+#   repos       the repos a ticket in this layer may change
+#   contract    how this layer's contract is written; the agent follows it in every spec
+#   surface     the prefix of this layer's ticket titles, e.g. "[Backend]"
+#   jiraLabels  optional: labels for this layer's tickets in Jira
 layers:
   - id: db
     name: Database
@@ -52,27 +72,34 @@ layers:
     surface: "[Mobile App]"
     jiraLabels: [mobile]
 
+# Jira. Off by default: the skills then work from pasted ticket text, use DRAFT-n keys when
+# there's no ticket, write tickets as markdown, and end with a "Jira to-do" list for a person.
+# While `enabled` is false the rest of this block is unused, so the example values can stay.
+# To turn it on, fill in every field; each person then needs `jira.email` in their personal
+# config and an API token in $AIWF_JIRA_TOKEN (`aiwf doctor` checks both).
 jira:
-  enabled: true                # false: no Jira reads or writes; skills take pasted ticket text and list Jira to-dos
-  site: example.atlassian.net
-  project: EX                  # where Epics and tickets are created
-  intakeProjects: [EX]         # where requirements and bugs may start from
-  issueTypes:
+  enabled: false
+  site: example.atlassian.net    # your Atlassian site
+  project: EX                    # the project where Epics and tickets are created
+  intakeProjects: [EX]           # projects whose tickets may start a PRD or bug spec
+  issueTypes:                    # the issue type names, exactly as your Jira spells them
     epic: Epic
     task: Task
     bug: Bug
-  links:
-    blocks: Blocks
-    defect: Defect
-  clarificationStatus: CLARIFICATION
+  links:                         # the link type names, exactly as your Jira spells them
+    blocks: Blocks               #   ticket order: "A blocks B"
+    defect: Defect               #   a bug ticket linked to what it breaks
+  clarificationStatus: CLARIFICATION   # the status for "waiting on answers to open questions"
 
-# The workspace sandbox: OS-enforced limits on what the agent's Bash can read, write and reach.
-# On Linux it needs bubblewrap and socat. Set `enabled: false` only while trialling the workflow;
-# the permission rules and the guard hook still apply, and `aiwf doctor` warns.
+# The workspace sandbox: OS-enforced limits on what the agent's shell can read, write and reach.
+# Linux needs bubblewrap and socat installed; macOS needs nothing extra. Set `enabled: false`
+# only while trialling the workflow: the permission rules and the guard hook still apply, and
+# `aiwf doctor` warns.
 sandbox:
   enabled: true
 
-# Paths the agent must never read in the workspace.
+# Files the agent must never read in the workspace: secrets, and data dumps that may hold
+# customer data. Glob patterns, matched in every repo.
 deny:
   - "**/.env*"
   - "**/*.dump"

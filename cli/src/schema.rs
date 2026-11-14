@@ -139,6 +139,10 @@ pub enum DocStatus {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct WorkflowConfig {
+    /// The oldest aiwf this project works with, e.g. "0.2.0". Checked before the rest of the
+    /// file (`config::load_workflow_config`); CI installs exactly this version.
+    #[serde(default)]
+    pub aiwf: Option<Text>,
     pub project: Slug,
     /// Agent-only folder of clean clones; a leading `~` is expanded.
     pub workspace: Text,

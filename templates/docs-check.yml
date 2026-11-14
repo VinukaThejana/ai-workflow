@@ -1,0 +1,66 @@
+# Managed by aiwf. Re-run `aiwf init` in the docs repo to update it; don't edit it by hand.
+#
+# Runs `aiwf validate` on every pull request (and on demand: `gh workflow run docs-check`):
+# - errors (an open question on an approved document, an uncovered requirement, tickets without
+#   an approved spec…) fail the check;
+# - warnings (a requirement edited since a spec pinned it, stale tickets…) show as annotations.
+#
+# It installs the aiwf version that `aiwf:` names in aiwf.yaml, so CI and laptops agree. ai-workflow
+# is private: the AIWF_DEPLOY_KEY secret holds a read-only deploy key for it (see
+# docs/docs-repo-setup.md in ai-workflow).
+name: docs-check
+
+# Pull requests only: with branch protection, the base branch changes only through a checked PR.
+# (A push trigger would skip this job on PR branches, and GitHub counts a skipped required check
+# as passed.)
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the aiwf version
+        id: aiwf
+        run: |
+          version=$(sed -n 's/^aiwf: *"\{0,1\}\([0-9][0-9.]*\)"\{0,1\}.*/\1/p' aiwf.yaml)
+          if [ -z "$version" ]; then
+            echo "::error file=aiwf.yaml::aiwf.yaml doesn't name the aiwf version (aiwf: \"x.y.z\")"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Cache aiwf
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/aiwf
+          key: aiwf-${{ runner.os }}-${{ steps.aiwf.outputs.version }}
+
+      - name: Install aiwf
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          AIWF_DEPLOY_KEY: ${{ secrets.AIWF_DEPLOY_KEY }}
+          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+        run: |
+          if [ -z "$AIWF_DEPLOY_KEY" ]; then
+            echo "::error::The AIWF_DEPLOY_KEY secret isn't set, so aiwf can't be installed (see docs/docs-repo-setup.md in ai-workflow)"
+            exit 1
+          fi
+          mkdir -p ~/.ssh
+          printf '%s\n' "$AIWF_DEPLOY_KEY" > ~/.ssh/aiwf && chmod 600 ~/.ssh/aiwf
+          ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aiwf -o IdentitiesOnly=yes"
+          cargo install --locked --git {{aiwf_source}} --tag "v${{ steps.aiwf.outputs.version }}" aiwf
+
+      - name: Validate
+        run: |
+          set -o pipefail
+          aiwf validate . | tee validate.txt
+          # Warnings → PR annotations.
+          grep '^warning' validate.txt | while read -r _ file rest; do
+            echo "::warning file=${file%:}::${rest}"
+          done || true

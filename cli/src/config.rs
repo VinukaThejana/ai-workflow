@@ -3,6 +3,7 @@
 use crate::frontmatter::parse_yaml;
 use crate::issues::Issue;
 use crate::paths::expand_home;
+use crate::release::Version;
 use crate::schema::{UserConfig, WorkflowConfig};
 use std::path::{Path, PathBuf};
 
@@ -26,7 +27,30 @@ pub fn load_workflow_config(docs_root: &Path) -> Result<WorkflowConfig, Issue> {
             Issue::error(CONFIG_FILE, "not found at the root of the docs repo")
         }
     })?;
+    check_required_version(&text)?;
     parse_yaml(&text).map_err(|message| Issue::error(CONFIG_FILE, message))
+}
+
+/// Checks `aiwf:` (the oldest aiwf the project works with) before the schema, so a config written
+/// for a newer aiwf says "update" instead of failing on fields this build doesn't know.
+fn check_required_version(text: &str) -> Result<(), Issue> {
+    let Ok(value) = serde_norway::from_str::<serde_norway::Value>(text) else { return Ok(()) };
+    let Some(required) = value.get("aiwf") else { return Ok(()) };
+    let written = match required {
+        serde_norway::Value::String(text) => text.clone(),
+        other => serde_norway::to_string(other).unwrap_or_default().trim().to_owned(),
+    };
+    let Some(required) = Version::parse(&written) else {
+        return Err(Issue::error(CONFIG_FILE, format!("aiwf: '{written}' isn't a version like \"0.2.0\"")));
+    };
+    let current = Version::current();
+    if current < required {
+        return Err(Issue::error(
+            CONFIG_FILE,
+            format!("this project needs aiwf {required} or newer, and this is aiwf {current}. Run `aiwf update`"),
+        ));
+    }
+    Ok(())
 }
 
 /// Where this person's config lives: `$AIWF_CONFIG`, else `$XDG_CONFIG_HOME/aiwf/config.yaml`,

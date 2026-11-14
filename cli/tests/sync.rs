@@ -375,17 +375,29 @@ fn writes_a_workspace_claude_md_that_tells_the_agent_how_to_read_each_repo() {
 fn doctor_reports_unreachable_repos_and_an_unsynced_workspace() {
     let root = tempfile::tempdir().unwrap();
     let remote = Remote::new(root.path());
-    let no_user_config = root.path().join("none.yaml");
+    // aiwf's own releases come from a local repo with a newer tag, never from GitHub.
+    std::fs::create_dir_all(root.path().join("aiwf-src")).unwrap();
+    let releases = Remote::new(&root.path().join("aiwf-src"));
+    git(&releases.seed, &["tag", "v99.0.0"]);
+    git(&releases.seed, &["push", "--quiet", "origin", "v99.0.0"]);
+    let user_config = root.path().join("config.yaml");
+    std::fs::write(
+        &user_config,
+        format!("remoteRewrites:\n  - {{ from: \"{}\", to: \"{}\" }}\n", aiwf::release::SOURCE, releases.url),
+    )
+    .unwrap();
 
     let (good, _) = docs_repo(root.path(), &remote.url);
-    let checks = run_doctor(Some(&good), &no_user_config);
+    let checks = run_doctor(Some(&good), &user_config);
     let find = |checks: &[aiwf::doctor::Check], text: &str| checks.iter().find(|check| check.message.contains(text)).cloned();
     assert_eq!(find(&checks, "repos reachable").map(|check| check.status), Some(Status::Ok), "{checks:#?}");
     assert_eq!(find(&checks, "isn't synced yet").map(|check| check.status), Some(Status::Warn), "{checks:#?}");
+    assert_eq!(find(&checks, "aiwf 99.0.0 is out").map(|check| check.status), Some(Status::Warn), "{checks:#?}");
+    assert_eq!(find(&checks, "no CI check").map(|check| check.status), Some(Status::Warn), "{checks:#?}");
 
     let missing = root.path().join("missing.git").display().to_string();
     let (bad, _) = docs_repo(root.path(), &missing);
-    let checks = run_doctor(Some(&bad), &no_user_config);
+    let checks = run_doctor(Some(&bad), &user_config);
     let unreachable = find(&checks, "acme-api: can't reach").expect("an unreachable repo is reported");
     assert_eq!(unreachable.status, Status::Fail);
     assert!(unreachable.message.contains("remoteRewrites"), "{}", unreachable.message);

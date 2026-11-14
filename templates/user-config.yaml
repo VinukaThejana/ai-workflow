@@ -1,12 +1,17 @@
 # Personal aiwf settings for this machine. Never commit this file.
-# Copy to ~/.config/aiwf/config.yaml (or set $AIWF_CONFIG to its path).
+# Written by `aiwf init --user` to ~/.config/aiwf/config.yaml (or the path in $AIWF_CONFIG).
+# Most people need none of it: keep only the parts that apply, then run `aiwf doctor`.
 
-# Rewrites applied to every repo's `remote` from aiwf.yaml before cloning.
-# The longest matching `from` prefix wins. Delete the examples you don't need.
+# Only if you reach GitHub through an SSH host alias (a `Host github.com-work` entry in
+# ~/.ssh/config) or HTTPS: rewrites applied to every repo's `remote` from aiwf.yaml before
+# cloning, and to aiwf's own source for `aiwf update`. The longest matching `from` prefix wins.
 remoteRewrites:
   # An SSH host alias from ~/.ssh/config, e.g. `Host github.com-work`
   - from: "git@github.com:example-org/"
     to: "git@github.com-work:example-org/"
+  # aiwf's own source (`aiwf update`) is an ssh:// URL, so an alias needs its own line
+  # - from: "ssh://git@github.com/"
+  #   to: "ssh://git@github.com-work/"
   # Or HTTPS for everything on GitHub
   # - from: "git@github.com:"
   #   to: "https://github.com/"
