@@ -20,10 +20,10 @@ Read these first and follow them throughout:
 
 1. **Prepare.**
    - Run the preflight in `documents.md`. The root cause must be found in current code.
-   - Read `{{specs}}/PLATFORM.md`: **Hard rules**, **Where things live** and **Known contradictions**.
+   - Read `{{docs}}/ARCHITECTURE.md`: **Hard rules**, **Where things live** and **Known contradictions**.
    - *Done when* the preflight passed.
 
-2. **Take in the report** as `jira.md` says. The bug can come from any intake project in `workflow.yaml`.
+2. **Take in the report** as `jira.md` says. The bug can come from any intake project in `aiwf.yaml`.
    - Pull out the facts it gives: steps, expected vs actual, ids, times, app versions and environment.
    - If a fact you need is missing (an order id, a time, the environment), ask for exactly that fact.
    - *Done when* you can state the symptom precisely, with the conditions it appears under.
@@ -39,12 +39,12 @@ Read these first and follow them throughout:
    - **Otherwise:** pick `lite`, or `full` if it spans more than two repos.
    - *Done when* the size is agreed, or you've handed it to `/spec`.
 
-5. **Find the rule the bug breaks.** Search the area PRDs in `{{specs}}/prds/` for the BR that states the intended behaviour.
+5. **Find the rule the bug breaks.** Search the area PRDs in `{{docs}}/prds/` for the BR that states the intended behaviour.
    - **No PRD records it:** add it as a new BR in the right area PRD, following `../prd/template.md` and its language rules (one requirement, with its examples table, and an Amendments entry). Agree it with the engineer. It goes in the same PR.
    - Copy `template.md` from this skill folder and pin the BR:
 
      ```sh
-     aiwf hash --specs "{{specs}}" prd <area> BR-n
+     aiwf hash --docs "{{docs}}" prd <area> BR-n
      ```
    - *Done when* the intended behaviour is a pinned BR that both of you agree on.
 
@@ -60,11 +60,11 @@ Read these first and follow them throughout:
    - *Done when* every template section is filled in, or reads "None".
 
 8. **Check citations, then review.**
-   - Run `aiwf citations --specs "{{specs}}" <the bug spec> <its evidence note>`, and fix every error.
+   - Run `aiwf citations --docs "{{docs}}" <the bug spec> <its evidence note>`, and fix every error.
    - Then run the **fresh review** as `fresh-review.md` says, with `review.md` from this skill folder.
    - *Done when* a review is clean, or the three-round cap is reached.
 
-9. **Validate** with `aiwf validate "{{specs}}"`, reaching 0 errors. Then update Jira following `jira.md`'s status rules.
+9. **Validate** with `aiwf validate "{{docs}}"`, reaching 0 errors. Then update Jira following `jira.md`'s status rules.
 
 10. **Hand off.** Tell the engineer:
     - the root cause, in one sentence with its location;

@@ -5,7 +5,7 @@ description: Refresh the {{project}} workspace's read-only repos to their base b
 
 # Sync the {{project}} workspace
 
-The repos in this workspace are read-only clones used only for context. Only `aiwf sync` updates them: it fetches every branch, fast-forwards each clone to its base branch from `workflow.yaml`, and never touches a clone that has local changes. Other branches are read as `origin/<branch>` (`{{workspace}}/.aiwf/reference/branches.md`).
+The repos in this workspace are read-only clones used only for context. Only `aiwf sync` updates them: it fetches every branch, fast-forwards each clone to its base branch from `aiwf.yaml`, and never touches a clone that has local changes. Other branches are read as `origin/<branch>` (`{{workspace}}/.aiwf/reference/branches.md`).
 
 ## Steps
 

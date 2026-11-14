@@ -26,7 +26,7 @@ fn a_personal_workspace_location_overrides_the_shared_default() {
     let shared: aiwf::schema::WorkflowConfig = serde_norway::from_str(
         r#"project: acme
 workspace: /shared/acme
-specs: { baseBranch: main }
+docs: { baseBranch: main }
 repos: [{ name: acme-api, remote: r, baseBranch: main, language: go }]
 layers: [{ id: api, name: API, repos: [acme-api], contract: c, surface: s }]
 jira: { site: s, project: AC, intakeProjects: [AC], issueTypes: { epic: E, task: T, bug: B }, links: { blocks: B, defect: D }, clarificationStatus: C }

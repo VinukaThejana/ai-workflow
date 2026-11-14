@@ -24,7 +24,7 @@ impl Jira {
     /// Builds a client from the project's site and this person's credentials.
     pub fn connect(config: &WorkflowConfig, user: &UserConfig) -> Result<Self> {
         if !config.jira.enabled {
-            bail!("Jira is off for project '{}' (jira.enabled: false in workflow.yaml)", config.project);
+            bail!("Jira is off for project '{}' (jira.enabled: false in aiwf.yaml)", config.project);
         }
         let email = user
             .jira

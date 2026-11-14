@@ -1,4 +1,4 @@
-# workflow.yaml: lives at the root of a project's specs repo (e.g. ting-specs).
+# aiwf.yaml: lives at the root of a project's docs repo (e.g. ting-docs).
 # Written by `aiwf init`. Replace the example values, then run:
 #   aiwf validate
 
@@ -8,8 +8,8 @@ project: example
 # Agent-only folder of clean clones. Developers never work in it.
 workspace: ~/projects/pandyt/workflow/example/workspace
 
-# The specs repo itself: approved PRDs and specs are the ones merged into this branch.
-specs:
+# The docs repo itself: approved PRDs and specs are the ones merged into this branch.
+docs:
   baseBranch: main
 
 # Every repo the agent may read. `name` is the folder name inside the workspace.

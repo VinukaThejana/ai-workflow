@@ -15,14 +15,14 @@ pub const POLICY_FILE: &str = ".aiwf/guard.json";
 
 /// Builds the workspace settings and guard policy. The boundary is Claude Code's **sandbox**,
 /// enforced by the OS (bubblewrap on Linux, Seatbelt on macOS) for Bash and everything it starts:
-/// - writes: the workspace and specs repo only, and within them nothing in a code repo except its
-///   `.codegraph/` index, and nothing sync owns (state, policy, settings, skills, `workflow.yaml`);
+/// - writes: the workspace and docs repo only, and within them nothing in a code repo except its
+///   `.codegraph/` index, and nothing sync owns (state, policy, settings, skills, `aiwf.yaml`);
 /// - reads: not the secret files found in the clones, nor `~/.ssh`, `~/.aws`, `~/.gnupg` or the
 ///   personal aiwf config;
 /// - network: only the Jira host, when Jira is enabled;
 /// - no unsandboxed fallback, and no bypass-permissions mode.
 ///
-/// With `sandbox.enabled: false` in `workflow.yaml` the block is `{ "enabled": false }`, and only
+/// With `sandbox.enabled: false` in `aiwf.yaml` the block is `{ "enabled": false }`, and only
 /// the permission rules and the hook below remain.
 ///
 /// Permission deny rules repeat the read and edit limits for Claude's own Read and Edit tools,
@@ -35,14 +35,14 @@ pub const POLICY_FILE: &str = ".aiwf/guard.json";
 pub fn workspace_settings(
     config: &WorkflowConfig,
     workspace: &Path,
-    specs_root: &Path,
+    docs_root: &Path,
     guard_binary: &Path,
 ) -> Result<(Value, GuardPolicy)> {
-    let specs = absolute(specs_root);
+    let docs = absolute(docs_root);
     let code_repos: Vec<_> = config.repos.iter().map(|repo| workspace.join(&*repo.name)).collect();
 
-    if let Some(repo) = code_repos.iter().find(|repo| specs.starts_with(repo)) {
-        bail!("the specs repo ({}) must not live inside the code repo {}", specs.display(), repo.display());
+    if let Some(repo) = code_repos.iter().find(|repo| docs.starts_with(repo)) {
+        bail!("the docs repo ({}) must not live inside the code repo {}", docs.display(), repo.display());
     }
 
     let policy = GuardPolicy {
@@ -60,7 +60,7 @@ pub fn workspace_settings(
         workspace.join(".aiwf/reference/**"),
         workspace.join(".claude/**"),
         workspace.join("CLAUDE.md"),
-        specs.join(CONFIG_FILE),
+        docs.join(CONFIG_FILE),
     ];
 
     let locked = locked_repo_entries(&policy.code_repos);
@@ -89,7 +89,7 @@ pub fn workspace_settings(
         "sandbox": sandbox,
         "permissions": {
             "deny": deny,
-            "additionalDirectories": [specs.display().to_string()],
+            "additionalDirectories": [docs.display().to_string()],
             "blockWritesOutsideWorkingDirectories": true,
             "disableBypassPermissionsMode": "disable",
         },
@@ -192,9 +192,9 @@ fn secret_files(config: &WorkflowConfig, workspace: &Path, code_repos: &[PathBuf
 }
 
 /// Writes `.claude/settings.json` and `.aiwf/guard.json` into the workspace.
-pub fn write_workspace_settings(config: &WorkflowConfig, workspace: &Path, specs_root: &Path) -> Result<()> {
+pub fn write_workspace_settings(config: &WorkflowConfig, workspace: &Path, docs_root: &Path) -> Result<()> {
     let binary = std::env::current_exe().context("can't locate the aiwf binary for the guard hook")?;
-    let (settings, policy) = workspace_settings(config, workspace, specs_root, &binary)?;
+    let (settings, policy) = workspace_settings(config, workspace, docs_root, &binary)?;
     write_json(&workspace.join(SETTINGS_FILE), &settings)?;
     write_json(&workspace.join(POLICY_FILE), &serde_json::to_value(&policy)?)
 }

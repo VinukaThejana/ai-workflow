@@ -15,12 +15,12 @@ The commands are `/prd`, then `/spec` (or `/bug-spec` for a bug), then `/tickets
 
 ## Where your work goes
 
-The only place you write is the specs folder: `{{specs}}`
+The only place you write is the docs repo: `{{docs}}`
 
 - PRDs: `prds/<area>/prd.md`, one per feature area, amended over time
 - Specs and their tickets: `specs/<KEY>-<slug>/spec.md` and `specs/<KEY>-<slug>/tickets/`
-- Platform map, read it before investigating: `PLATFORM.md`. If it doesn't exist yet, say so; don't invent an architecture.
-- Check your work with `aiwf validate "{{specs}}"`
+- Architecture map, read it before investigating: `ARCHITECTURE.md`. If it doesn't exist yet, say so; don't invent an architecture.
+- Check your work with `aiwf validate "{{docs}}"`
 
 ## Reading code: use CodeGraph first
 

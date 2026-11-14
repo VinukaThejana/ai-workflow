@@ -6,7 +6,7 @@ Read:
 - the spec;
 - its PRD (`prds/<area>/prd.md`);
 - `specs/<KEY>-<slug>/notes/evidence.md`;
-- `{{specs}}/PLATFORM.md`, plus any `platform/` file a relevant section points to.
+- `{{docs}}/ARCHITECTURE.md`, plus any `architecture/` file a relevant section points to.
 
 Verify claims about current code with CodeGraph: `codegraph explore -p <repo> "…"`, plus `impact` and `callers`.
 
@@ -20,8 +20,8 @@ For every finding, report:
 
 1. **Coverage.** Every pinned BR is covered by at least one contract and one scenario, or is deferred with a reason. Every scenario names its BRs, and its Then lines prove them.
 2. **Contracts stand alone.** Each contract section has exact types, example payloads for every new or changed response, error statuses and codes, and access rules. A developer reading only that section and the scenarios could build and test it.
-3. **Hard rules.** Every rule in PLATFORM.md's **Hard rules** section is kept, or overridden by a recorded Decision.
-4. **Money is safe** (PLATFORM.md's **Money** section):
+3. **Hard rules.** Every rule in ARCHITECTURE.md's **Hard rules** section is kept, or overridden by a recorded Decision.
+4. **Money is safe** (ARCHITECTURE.md's **Money** section):
    - amounts are computed only where that section says;
    - every **Money** rule is kept;
    - new money columns use an exact numeric type;

@@ -1,6 +1,6 @@
 ---
 title: "<surface> <Area> – <what this ticket delivers>"
-layer: <layer id from workflow.yaml, or qa>
+layer: <layer id from aiwf.yaml, or qa>
 repo: <repo name>                     # omit for the qa ticket
 type: task                            # bug for a bug spec
 labels: [<layer jiraLabels…>, spec-<KEY>]

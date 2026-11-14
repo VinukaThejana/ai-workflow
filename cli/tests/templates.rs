@@ -1,10 +1,10 @@
 //! The templates the skills copy must produce documents the validator accepts. This builds a
-//! specs repo from them the way the skills do (PRD → spec pinned with `aiwf hash` → tickets copying
+//! docs repo from them the way the skills do (PRD → spec pinned with `aiwf hash` → tickets copying
 //! their contract), filling only the placeholders an author must fill, and requires 0 issues.
 
 use aiwf::frontmatter::split;
 use aiwf::hashes::{requirement_hashes, spec_hash};
-use aiwf::validate::validate_specs_repo;
+use aiwf::validate::validate_docs_repo;
 use std::path::Path;
 
 fn source(path: &str) -> String {
@@ -27,7 +27,7 @@ fn section(body: &str, heading: &str) -> String {
 fn documents_built_from_the_templates_pass_validation() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    write(root, "workflow.yaml", &source("templates/workflow.yaml"));
+    write(root, "aiwf.yaml", &source("templates/aiwf.yaml"));
 
     // PRD: the author names the area and the requirement, and approves it.
     let prd = source("skills/prd/template.md")
@@ -38,7 +38,7 @@ fn documents_built_from_the_templates_pass_validation() {
     write(root, "prds/boosts/prd.md", &prd);
     let br1 = requirement_hashes(split(&prd).unwrap().1)["BR-1"].clone();
 
-    // Spec: pinned with the hash aiwf hash would print; layer ids from workflow.yaml.
+    // Spec: pinned with the hash aiwf hash would print; layer ids from aiwf.yaml.
     let spec = source("skills/spec/template.md")
         .replace("<KEY>", "EX-1")
         .replace("<area-slug>", "boosts")
@@ -53,7 +53,7 @@ fn documents_built_from_the_templates_pass_validation() {
 
     // Tickets: an api ticket copying its contract (as /tickets does), and the qa ticket.
     let ticket = source("skills/tickets/template.md")
-        .replace("<layer id from workflow.yaml, or qa>", "api")
+        .replace("<layer id from aiwf.yaml, or qa>", "api")
         .replace("<repo name>", "example-api")
         .replace("[<layer jiraLabels…>, spec-<KEY>]", "[backend, spec-EX-1]")
         .replace("BR-<n>", "BR-1")
@@ -67,6 +67,6 @@ fn documents_built_from_the_templates_pass_validation() {
         .replace("blockedBy: []", "blockedBy: [\"01\"]");
     write(root, "specs/EX-1-boost/tickets/02-qa-integration.md", &qa);
 
-    let issues: Vec<String> = validate_specs_repo(root).iter().map(ToString::to_string).collect();
+    let issues: Vec<String> = validate_docs_repo(root).iter().map(ToString::to_string).collect();
     assert_eq!(issues, Vec::<String>::new());
 }

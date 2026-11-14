@@ -6,7 +6,7 @@ use crate::git::{first_line, git};
 use crate::issues::Level;
 use crate::schema::{UserConfig, WorkflowConfig};
 use crate::sync::{STATE_FILE, WorkspaceState};
-use crate::validate::validate_specs_repo;
+use crate::validate::validate_docs_repo;
 use std::path::Path;
 use std::process::Command;
 
@@ -30,9 +30,9 @@ impl Check {
     }
 }
 
-/// Runs every check. With `specs`, also checks that project: its config, that every repo is
+/// Runs every check. With `docs`, also checks that project: its config, that every repo is
 /// reachable from this machine, and the state of this person's workspace.
-pub fn run_doctor(specs: Option<&Path>, user_config_path: &Path) -> Vec<Check> {
+pub fn run_doctor(docs: Option<&Path>, user_config_path: &Path) -> Vec<Check> {
     let mut checks = vec![
         tool("git", &["--version"], Status::Fail, "git isn't installed. Install it first."),
         tool("claude", &["--version"], Status::Warn, "Claude Code isn't installed. You need it to use the workspace skills."),
@@ -45,7 +45,7 @@ pub fn run_doctor(specs: Option<&Path>, user_config_path: &Path) -> Vec<Check> {
     ];
     // Sandbox tools matter only to a project with the sandbox on, so `check_project` checks them
     // there (as failures). Without a project, a missing one is just a warning.
-    if specs.is_none() {
+    if docs.is_none() {
         checks.extend(sandbox_tools(Status::Warn));
     }
     checks.extend(codegraph_telemetry());
@@ -61,20 +61,20 @@ pub fn run_doctor(specs: Option<&Path>, user_config_path: &Path) -> Vec<Check> {
         }
     };
 
-    if let Some(specs) = specs {
-        checks.extend(check_project(specs, &user, user_config_path));
+    if let Some(docs) = docs {
+        checks.extend(check_project(docs, &user, user_config_path));
     }
     checks
 }
 
-fn check_project(specs: &Path, user: &UserConfig, user_config_path: &Path) -> Vec<Check> {
-    let config = match load_workflow_config(specs) {
+fn check_project(docs: &Path, user: &UserConfig, user_config_path: &Path) -> Vec<Check> {
+    let config = match load_workflow_config(docs) {
         Ok(config) => config,
-        Err(issue) => return vec![Check::new(Status::Fail, format!("{}: {issue}", specs.display()))],
+        Err(issue) => return vec![Check::new(Status::Fail, format!("{}: {issue}", docs.display()))],
     };
 
     let mut checks = Vec::new();
-    let errors: Vec<String> = validate_specs_repo(specs)
+    let errors: Vec<String> = validate_docs_repo(docs)
         .into_iter()
         .filter(|issue| issue.level == Level::Error)
         .map(|issue| issue.to_string())
@@ -82,17 +82,17 @@ fn check_project(specs: &Path, user: &UserConfig, user_config_path: &Path) -> Ve
     checks.push(if errors.is_empty() {
         Check::new(
             Status::Ok,
-            format!("specs folder valid: {} repos, {} layers", config.repos.len(), config.layers.len()),
+            format!("docs repo valid: {} repos, {} layers", config.repos.len(), config.layers.len()),
         )
     } else {
         Check::new(
             Status::Fail,
-            format!("specs folder has {} error(s); run `aiwf validate {}`. First: {}", errors.len(), specs.display(), errors[0]),
+            format!("docs repo has {} error(s); run `aiwf validate {}`. First: {}", errors.len(), docs.display(), errors[0]),
         )
     });
 
     checks.extend(check_reachable(&config, user, user_config_path));
-    checks.push(check_workspace(&config, user, specs));
+    checks.push(check_workspace(&config, user, docs));
     checks.extend(check_hook_binary(&config, user));
     checks.push(check_jira(&config, user));
     if config.sandbox.enabled {
@@ -192,7 +192,7 @@ fn check_reachable(config: &WorkflowConfig, user: &UserConfig, user_config_path:
         .collect()
 }
 
-fn check_workspace(config: &WorkflowConfig, user: &UserConfig, specs: &Path) -> Check {
+fn check_workspace(config: &WorkflowConfig, user: &UserConfig, docs: &Path) -> Check {
     let workspace = workspace_path(config, user);
     let state = std::fs::read_to_string(workspace.join(STATE_FILE))
         .ok()
@@ -204,7 +204,7 @@ fn check_workspace(config: &WorkflowConfig, user: &UserConfig, specs: &Path) -> 
         ),
         None => Check::new(
             Status::Warn,
-            format!("workspace {} isn't synced yet. Run `aiwf sync {}`", workspace.display(), specs.display()),
+            format!("workspace {} isn't synced yet. Run `aiwf sync {}`", workspace.display(), docs.display()),
         ),
     }
 }

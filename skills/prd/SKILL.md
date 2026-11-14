@@ -19,7 +19,7 @@ Read these first and follow them throughout. They're the single source for the r
 
 1. **Prepare.**
    - Run the preflight in `documents.md`.
-   - Read `{{specs}}/PLATFORM.md`, at least **Hard rules** and **Where things live**.
+   - Read `{{docs}}/ARCHITECTURE.md`, at least **Hard rules** and **Where things live**.
    - *Done when* the preflight passed and you know the platform's hard rules.
 
 2. **Take in the requirement** as `jira.md` says: a ticket, pasted notes or a document, or a new ticket key if there's none.
@@ -28,14 +28,14 @@ Read these first and follow them throughout. They're the single source for the r
 3. **Restate and challenge.** In one short message, tell the engineer:
    - what the source literally asks;
    - what it most likely means;
-   - where it is vague, contradicts itself, or collides with the code, an existing PRD rule or a `PLATFORM.md` hard rule.
+   - where it is vague, contradicts itself, or collides with the code, an existing PRD rule or an `ARCHITECTURE.md` hard rule.
 
    Then propose the **size tier** (`documents.md`): Tier 0, Lite or Full.
    - **Tier 0:** stop here and tell the engineer the work needs no specs artefact.
    - *Done when* the engineer has confirmed or corrected the restatement and the tier.
 
 4. **Find the area.**
-   - List `{{specs}}/prds/` and pick the feature area. Prefer amending an existing area.
+   - List `{{docs}}/prds/` and pick the feature area. Prefer amending an existing area.
    - If none fits, propose a kebab-case name and confirm it.
    - Read the area PRD in full.
    - Save the source text as `prds/<area>/inputs/<YYYY-MM-DD>-<KEY>.md`.
@@ -45,7 +45,7 @@ Read these first and follow them throughout. They're the single source for the r
 5. **Investigate current behaviour.**
    - Use CodeGraph (`codegraph explore -p <repo> "…"`, guided by **Where things live**). Find what the platform does today in the parts this requirement touches, and the existing rules it must fit with: an existing model for the same thing, a cap, a schedule, a money rule, a paused feature.
    - Write it to `prds/<area>/inputs/<YYYY-MM-DD>-<KEY>-evidence.md`, starting with the repo pins, and citing `repo/path:line` for each claim.
-   - If the requirement touches money, read PLATFORM.md's **Money** section. Each open finance question it depends on becomes an Open question owned by Finance, with `blocks:` naming the affected BRs.
+   - If the requirement touches money, read ARCHITECTURE.md's **Money** section. Each open finance question it depends on becomes an Open question owned by Finance, with `blocks:` naming the affected BRs.
    - *Done when* every current-behaviour statement you'll make has an evidence line, and every collision with existing behaviour is listed.
 
 6. **Run question rounds** on the business rules:
@@ -67,11 +67,11 @@ Read these first and follow them throughout. They're the single source for the r
    - *Done when* every decision from step 6 sits in a BR, a Decision or Out of scope, and every unanswered point is an Open question with an owner.
 
 8. **Check citations, then review.**
-   - Run `aiwf citations --specs "{{specs}}" <the PRD> <the evidence note>`, and fix every error. A missing file or line means the evidence is wrong.
+   - Run `aiwf citations --docs "{{docs}}" <the PRD> <the evidence note>`, and fix every error. A missing file or line means the evidence is wrong.
    - Then run the **fresh review** as `fresh-review.md` says, with `review.md` from this skill folder.
    - *Done when* a review is clean, or the three-round cap is reached.
 
-9. **Validate.** Run `aiwf validate "{{specs}}"`.
+9. **Validate.** Run `aiwf validate "{{docs}}"`.
    - *Done when* it reports 0 errors.
 
 10. **Update Jira** following `jira.md`'s status rules.

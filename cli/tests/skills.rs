@@ -1,11 +1,11 @@
 use aiwf::skills::{AGENTS, JIRA_OFF, MANIFEST_FILE, REFERENCE, REFERENCE_DIR, SKILLS, SKILLS_DIR, Skill, SkillContext, install_reference, install_skills};
 use std::path::Path;
 
-const ALPHA: Skill = Skill { name: "alpha", files: &[("SKILL.md", "Project {{project}}, specs at {{specs}}.")] };
+const ALPHA: Skill = Skill { name: "alpha", files: &[("SKILL.md", "Project {{project}}, docs at {{docs}}.")] };
 const BETA: Skill = Skill { name: "beta", files: &[("SKILL.md", "beta"), ("templates/prd.md", "# PRD")] };
 
 fn context(workspace: &Path) -> SkillContext<'_> {
-    SkillContext { project: "acme", specs: Path::new("/specs/acme"), workspace, base_branch: "main", clarification_status: "CLARIFICATION", sandboxed: true }
+    SkillContext { project: "acme", docs: Path::new("/docs/acme"), workspace, base_branch: "main", clarification_status: "CLARIFICATION", sandboxed: true }
 }
 
 #[test]
@@ -19,7 +19,7 @@ fn installs_rendered_skills_and_removes_only_the_ones_it_installed_before() {
     std::fs::write(skills.join("my-notes/SKILL.md"), "mine").unwrap();
 
     install_skills(ws, &[ALPHA, BETA], &context(ws)).unwrap();
-    assert_eq!(std::fs::read_to_string(skills.join("alpha/SKILL.md")).unwrap(), "Project acme, specs at /specs/acme.");
+    assert_eq!(std::fs::read_to_string(skills.join("alpha/SKILL.md")).unwrap(), "Project acme, docs at /docs/acme.");
     assert_eq!(std::fs::read_to_string(skills.join("beta/templates/prd.md")).unwrap(), "# PRD");
 
     // A newer binary that no longer ships `beta`.
@@ -91,11 +91,11 @@ fn reference_is_replaced_wholesale_on_each_install() {
 
 #[test]
 fn a_project_with_jira_off_gets_the_jira_off_reference() {
-    let yaml = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../templates/workflow.yaml")).unwrap();
+    let yaml = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../templates/aiwf.yaml")).unwrap();
     let on: aiwf::schema::WorkflowConfig = serde_norway::from_str(&yaml).unwrap();
     let off: aiwf::schema::WorkflowConfig = serde_norway::from_str(&yaml.replace("enabled: true", "enabled: false")).unwrap();
     let jira = |config| aiwf::skills::project_reference(config).into_iter().find(|(name, _)| *name == "jira.md").unwrap().1;
-    assert!(jira(&on).contains("aiwf jira --specs"));
+    assert!(jira(&on).contains("aiwf jira --docs"));
     assert!(jira(&off).starts_with("# Jira (off for"));
 }
 
@@ -105,7 +105,7 @@ fn the_sync_step_says_who_runs_sync() {
     let sandboxed = context(ws);
     let open = SkillContext { sandboxed: false, ..context(ws) };
     let step = "{{sync_step}}";
-    assert!(sandboxed.render(step).contains("! aiwf sync \"/specs/acme\""), "{}", sandboxed.render(step));
+    assert!(sandboxed.render(step).contains("! aiwf sync \"/docs/acme\""), "{}", sandboxed.render(step));
     let by_agent = open.render(step);
-    assert!(by_agent.contains("aiwf sync \"/specs/acme\"") && !by_agent.contains('!'), "{by_agent}");
+    assert!(by_agent.contains("aiwf sync \"/docs/acme\"") && !by_agent.contains('!'), "{by_agent}");
 }

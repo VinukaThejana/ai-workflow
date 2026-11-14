@@ -4,7 +4,7 @@ Each workspace clone stays on its base branch: sync, the CodeGraph index and spe
 
 ## Which branch is which environment
 
-`{{specs}}/PLATFORM.md` and its `platform/` files record which branch deploys to which environment, and which environment serves real customers. Look it up there before you name a branch. "In production" means that branch, never the base branch.
+`{{docs}}/ARCHITECTURE.md` and its `architecture/` files record which branch deploys to which environment, and which environment serves real customers. Look it up there before you name a branch. "In production" means that branch, never the base branch.
 
 ## Commands
 

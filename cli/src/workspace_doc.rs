@@ -13,7 +13,7 @@ const TEMPLATE: &str = include_str!("../../templates/workspace-CLAUDE.md");
 
 /// Renders the workspace `CLAUDE.md` from the config, the latest sync state, and which clones
 /// have a CodeGraph index on disk.
-pub fn render_workspace_doc(config: &WorkflowConfig, workspace: &Path, specs: &Path, state: &WorkspaceState) -> String {
+pub fn render_workspace_doc(config: &WorkflowConfig, workspace: &Path, docs: &Path, state: &WorkspaceState) -> String {
     let mut repos = String::from("| Repo | Role | Language | Base branch | Commit | Index |\n|---|---|---|---|---|---|\n");
     for repo in config.repos.iter() {
         let commit = state.repos.get(&*repo.name).map_or("not cloned", |repo| &repo.commit[..repo.commit.len().min(10)]);
@@ -44,7 +44,7 @@ pub fn render_workspace_doc(config: &WorkflowConfig, workspace: &Path, specs: &P
 
     TEMPLATE
         .replace("{{project}}", &config.project)
-        .replace("{{specs}}", &specs.display().to_string())
+        .replace("{{docs}}", &docs.display().to_string())
         .replace("{{synced_at}}", &state.synced_at)
         .replace("{{read_only_note}}", match config.sandbox.enabled {
             true => "The workspace sandbox makes them read-only to you, and blocks git writes and the network.",
@@ -55,8 +55,8 @@ pub fn render_workspace_doc(config: &WorkflowConfig, workspace: &Path, specs: &P
 }
 
 /// Writes the workspace `CLAUDE.md`.
-pub fn write_workspace_doc(config: &WorkflowConfig, workspace: &Path, specs: &Path, state: &WorkspaceState) -> Result<()> {
+pub fn write_workspace_doc(config: &WorkflowConfig, workspace: &Path, docs: &Path, state: &WorkspaceState) -> Result<()> {
     let path = workspace.join(WORKSPACE_DOC);
-    std::fs::write(&path, render_workspace_doc(config, workspace, specs, state))
+    std::fs::write(&path, render_workspace_doc(config, workspace, docs, state))
         .with_context(|| format!("can't write {}", path.display()))
 }

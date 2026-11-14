@@ -3,7 +3,7 @@
 //! [commit])` is checked on that branch or commit instead of the checkout. It's deterministic, so it catches made-up or
 //! mistyped evidence the fresh reviewer (the same kind of model as the author) may share.
 //!
-//! A document whose header has `mappedAt: { <repo>: <commit> }` (PLATFORM.md does) also gets a
+//! A document whose header has `mappedAt: { <repo>: <commit> }` (ARCHITECTURE.md does) also gets a
 //! warning for each cited file that changed in its repo since that commit, so stale map entries
 //! surface on their own.
 
@@ -31,28 +31,28 @@ struct Mapped {
     mapped_at: BTreeMap<String, String>,
 }
 
-/// The documents checked when none are named: the platform map and every evidence note and spec.
-pub fn default_documents(specs_root: &Path) -> Vec<PathBuf> {
+/// The documents checked when none are named: the architecture map and every evidence note and spec.
+pub fn default_documents(docs_root: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut add = |path: PathBuf| {
         if path.is_file() {
             found.push(path);
         }
     };
-    add(specs_root.join("PLATFORM.md"));
-    for entry in std::fs::read_dir(specs_root.join("platform")).into_iter().flatten().flatten() {
+    add(docs_root.join("ARCHITECTURE.md"));
+    for entry in std::fs::read_dir(docs_root.join("architecture")).into_iter().flatten().flatten() {
         if entry.path().extension().is_some_and(|ext| ext == "md") {
             add(entry.path());
         }
     }
-    for area in std::fs::read_dir(specs_root.join("prds")).into_iter().flatten().flatten() {
+    for area in std::fs::read_dir(docs_root.join("prds")).into_iter().flatten().flatten() {
         for entry in std::fs::read_dir(area.path().join("inputs")).into_iter().flatten().flatten() {
             if entry.file_name().to_string_lossy().ends_with("-evidence.md") {
                 add(entry.path());
             }
         }
     }
-    for spec in std::fs::read_dir(specs_root.join("specs")).into_iter().flatten().flatten() {
+    for spec in std::fs::read_dir(docs_root.join("specs")).into_iter().flatten().flatten() {
         add(spec.path().join("spec.md"));
         for entry in std::fs::read_dir(spec.path().join("notes")).into_iter().flatten().flatten() {
             add(entry.path());
@@ -63,13 +63,13 @@ pub fn default_documents(specs_root: &Path) -> Vec<PathBuf> {
 }
 
 /// Checks every citation of a configured repo in `documents`.
-pub fn check_citations(config: &WorkflowConfig, user: &UserConfig, specs_root: &Path, documents: &[PathBuf]) -> Vec<Issue> {
+pub fn check_citations(config: &WorkflowConfig, user: &UserConfig, docs_root: &Path, documents: &[PathBuf]) -> Vec<Issue> {
     let workspace = workspace_path(config, user);
     let repos: BTreeSet<&str> = config.repos.iter().map(|repo| &*repo.name).collect();
     let mut issues = Vec::new();
 
     for document in documents {
-        let label = document.strip_prefix(specs_root).unwrap_or(document).display().to_string();
+        let label = document.strip_prefix(docs_root).unwrap_or(document).display().to_string();
         let Ok(text) = std::fs::read_to_string(document) else {
             issues.push(Issue::error(&label, "can't be read"));
             continue;

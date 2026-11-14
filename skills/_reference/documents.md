@@ -1,6 +1,6 @@
 # {{project}} documents: shared conventions
 
-PRDs, specs, bug specs and tickets all follow these rules. `aiwf validate "{{specs}}"` checks the parts marked *(validated)*.
+PRDs, specs, bug specs and tickets all follow these rules. `aiwf validate "{{docs}}"` checks the parts marked *(validated)*.
 
 ## Size tiers: pick one before anything else
 
@@ -16,7 +16,7 @@ When unsure between lite and full, choose full. A bug is lite unless its fix cha
 
 **PRD → spec → tickets.** Each document builds only on the approved document before it.
 
-- **Approved** means `status: approved` *(validated)*, merged into the specs repo's base branch (`{{base_branch}}`) through a reviewed PR. In one PR, the PRD amendment, the spec and the tickets are approved together.
+- **Approved** means `status: approved` *(validated)*, merged into the docs repo's base branch (`{{base_branch}}`) through a reviewed PR. In one PR, the PRD amendment, the spec and the tickets are approved together.
 - **Set `status: approved` only when these hold:**
   - **a spec:** Open questions is empty;
   - **a PRD:** every remaining open question names the requirements it blocks.
@@ -26,13 +26,13 @@ When unsure between lite and full, choose full. A bug is lite unless its fix cha
 
 ## Before you start: preflight
 
-1. **The specs repo must be a git repo with a `{{base_branch}}` branch.** Check with `git -C "{{specs}}" rev-parse --verify {{base_branch}}`. If that fails, stop and ask the engineer to make the first commit there.
+1. **The docs repo must be a git repo with a `{{base_branch}}` branch.** Check with `git -C "{{docs}}" rev-parse --verify {{base_branch}}`. If that fails, stop and ask the engineer to make the first commit there.
 2. **Ask the engineer to bring their branch up to date with `{{base_branch}}`** (pull or rebase). Other people's merged PRD amendments may be missing otherwise. You can't run git writes yourself.
 3. **Freshness:** run `/workspace-sync` at the start of every session, before you read any code. PRDs describe current behaviour and specs pin the commits you read, so both need the latest base branches.
 
-## PLATFORM.md sections the skills rely on
+## ARCHITECTURE.md sections the skills rely on
 
-Every project's `PLATFORM.md` has sections whose headings contain these names. When a section points to a file (for example `platform/money.md`), read that file too.
+Every project's `ARCHITECTURE.md` has sections whose headings contain these names. When a section points to a file (for example `architecture/money.md`), read that file too.
 
 | Section | What the skills take from it |
 |---|---|
@@ -44,11 +44,11 @@ Every project's `PLATFORM.md` has sections whose headings contain these names. W
 | **Where things live** | An index from a kind of requirement to its code |
 | **Known contradictions** | Stale docs, and what's actually true |
 
-## Where files live (relative to `{{specs}}`)
+## Where files live (relative to `{{docs}}`)
 
 | File | What |
 |---|---|
-| `PLATFORM.md` (+ `platform/`) | The platform map. Read it before investigating |
+| `ARCHITECTURE.md` (+ `architecture/`) | The architecture map. Read it before investigating |
 | `prds/<area>/prd.md` | **One PRD per feature area**, amended over time. `area` is kebab-case and matches the folder *(validated)* |
 | `prds/<area>/inputs/<YYYY-MM-DD>-<KEY>.md` | Source text: the ticket, meeting notes, client documents |
 | `prds/<area>/inputs/<YYYY-MM-DD>-<KEY>-evidence.md` | What the code does today, with citations |
@@ -98,8 +98,8 @@ An evidence note records what the code does today, citing `repo/path:line` for e
 ## Pins
 
 - **`repos:`** pins each touched repo's branch and commit, copied from `{{workspace}}/.aiwf/state.json`. Only repos listed under `repos` there have pins. A repo under `skipped` must be synced before you rely on it.
-- **`prd: { area, brs: { BR-n: <hash> } }`** pins the exact text of each requirement the spec answers for. Print it with `aiwf hash --specs "{{specs}}" prd <area> BR-n …`. If a pinned requirement is edited later, validation warns on the spec *(validated)*.
-- **`specHash:`** in a ticket pins its spec. Print it with `aiwf hash --specs "{{specs}}" spec <KEY>`. If the spec changes later, validation warns that the tickets are stale *(validated)*.
+- **`prd: { area, brs: { BR-n: <hash> } }`** pins the exact text of each requirement the spec answers for. Print it with `aiwf hash --docs "{{docs}}" prd <area> BR-n …`. If a pinned requirement is edited later, validation warns on the spec *(validated)*.
+- **`specHash:`** in a ticket pins its spec. Print it with `aiwf hash --docs "{{docs}}" spec <KEY>`. If the spec changes later, validation warns that the tickets are stale *(validated)*.
 
 ## Git
 

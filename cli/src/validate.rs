@@ -1,4 +1,4 @@
-//! `aiwf validate`: checks a specs repo's config, document headers and the references between them.
+//! `aiwf validate`: checks a docs repo's config, document headers and the references between them.
 
 use crate::body::duplicates;
 use crate::config::{CONFIG_FILE, load_workflow_config};
@@ -17,19 +17,19 @@ pub const QA_LAYER: &str = "qa";
 static TICKET_FILENAME: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*\.md$").expect("valid pattern"));
 
-/// A parsed document: its path relative to the specs repo root, header and body.
+/// A parsed document: its path relative to the docs repo root, header and body.
 pub(crate) struct Doc<T> {
     pub(crate) file: String,
     pub(crate) header: T,
     pub(crate) body: String,
 }
 
-/// Validates a whole specs repo and returns every issue found, rather than stopping at the first:
+/// Validates a whole docs repo and returns every issue found, rather than stopping at the first:
 /// structure first (schemas and references), then the approval and coverage gates
 /// ([`crate::gates`]).
 ///
 /// A config that fails its schema stops validation early, since every other check depends on it.
-pub fn validate_specs_repo(root: &Path) -> Vec<Issue> {
+pub fn validate_docs_repo(root: &Path) -> Vec<Issue> {
     let config = match load_workflow_config(root) {
         Ok(config) => config,
         Err(issue) => return vec![issue],
@@ -92,7 +92,7 @@ fn check_specs(specs: &[Doc<SpecHeader>], config: &WorkflowConfig) -> Vec<Issue>
             issues.push(Issue::error(file, format!("folder name must start with '{}-'", spec.key)));
         }
         for repo in spec.repos.keys().filter(|repo| !repo_names.contains(repo.as_str())) {
-            issues.push(Issue::error(file, format!("repos lists '{repo}', which isn't in workflow.yaml")));
+            issues.push(Issue::error(file, format!("repos lists '{repo}', which isn't in aiwf.yaml")));
         }
     }
     issues

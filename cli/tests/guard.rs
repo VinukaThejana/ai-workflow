@@ -33,8 +33,8 @@ fn allows_read_only_commands_and_writes_outside_code_repos() {
         "git config --get remote.origin.url",
         "cat acme-api/README.md | head -50",
         "codegraph explore 'driver earnings'",
-        "rm /specs/specs/AC-1-x/tickets/09-draft.md",
-        "cp acme-api/src/types.ts /specs/notes/types.ts",
+        "rm /docs/specs/AC-1-x/tickets/09-draft.md",
+        "cp acme-api/src/types.ts /docs/notes/types.ts",
     ] {
         assert_eq!(check(command, WS), None, "should allow: {command}");
     }

@@ -1,12 +1,12 @@
 # Jira (off for {{project}})
 
-Jira is **off** for this project (`jira.enabled: false` in `{{specs}}/workflow.yaml`). Nothing reads or writes Jira, and `aiwf jira` refuses to run. The engineer does any Jira work by hand, later.
+Jira is **off** for this project (`jira.enabled: false` in `{{docs}}/aiwf.yaml`). Nothing reads or writes Jira, and `aiwf jira` refuses to run. The engineer does any Jira work by hand, later.
 
 ## Taking in a ticket
 
 - Ask the engineer to **paste the ticket**: its key, summary, description and any relevant comments.
 - Save it verbatim as the source input file (`documents.md`).
-- **If there's no ticket yet, use a draft key:** `DRAFT-<n>`, the next free number among the `DRAFT-*` keys already used in `{{specs}}`. Check `prds/*/prd.md` `sources:` and the `specs/` folder names.
+- **If there's no ticket yet, use a draft key:** `DRAFT-<n>`, the next free number among the `DRAFT-*` keys already used in `{{docs}}`. Check `prds/*/prd.md` `sources:` and the `specs/` folder names.
   - When the real ticket exists, the engineer renames the `specs/DRAFT-<n>-…` folder and updates the key in the headers.
 
 ## Status rules for the source ticket

@@ -19,8 +19,8 @@ Read these first and follow them throughout:
 
 1. **Prepare.**
    - Run the preflight in `documents.md`. The spec pins the commits you read, so the workspace must be fresh.
-   - Read `{{specs}}/PLATFORM.md`, plus each `platform/` file a section you need points to. Every rule in **Hard rules** applies, and **Money** governs anything touching money.
-   - Read `layers` in `{{specs}}/workflow.yaml`. The spec gets one Contract section per layer it touches, written in that layer's `contract` format.
+   - Read `{{docs}}/ARCHITECTURE.md`, plus each `architecture/` file a section you need points to. Every rule in **Hard rules** applies, and **Money** governs anything touching money.
+   - Read `layers` in `{{docs}}/aiwf.yaml`. The spec gets one Contract section per layer it touches, written in that layer's `contract` format.
    - *Done when* the preflight passed and you know the hard rules and the layers.
 
 2. **Pick the PRD requirements.**
@@ -30,7 +30,7 @@ Read these first and follow them throughout:
    - Copy the template (step 5 fills it in) and pin the BRs now:
 
      ```sh
-     aiwf hash --specs "{{specs}}" prd <area> BR-n BR-m …
+     aiwf hash --docs "{{docs}}" prd <area> BR-n BR-m …
      ```
 
      Paste the printed `prd:` line into the header.
@@ -53,7 +53,7 @@ Read these first and follow them throughout:
    - API shape and errors;
    - events;
    - money facts;
-   - how it's switched on (per PLATFORM.md's **Hard rules**);
+   - how it's switched on (per ARCHITECTURE.md's **Hard rules**);
    - compatibility with app versions already in users' hands.
 
    A gap in the business rules goes back to the PRD as an open question. Every business rule in the spec cites a BR.
@@ -70,11 +70,11 @@ Read these first and follow them throughout:
      - every touched repo is in `repos:`.
 
 6. **Check citations, then review.**
-   - Run `aiwf citations --specs "{{specs}}" <the spec> <its evidence note>`, and fix every error.
+   - Run `aiwf citations --docs "{{docs}}" <the spec> <its evidence note>`, and fix every error.
    - Then run the **fresh review** as `fresh-review.md` says, with `review.md` from this skill folder.
    - *Done when* a review is clean, or the three-round cap is reached.
 
-7. **Validate.** Run `aiwf validate "{{specs}}"`.
+7. **Validate.** Run `aiwf validate "{{docs}}"`.
    - *Done when* it reports 0 errors. If a warning says a pinned BR changed, check the spec against the new text and re-pin.
 
 8. **Update Jira** following `jira.md`'s status rules.

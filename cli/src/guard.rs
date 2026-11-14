@@ -19,7 +19,7 @@ pub struct GuardPolicy {
     pub workspace: PathBuf,
     /// Absolute paths of the read-only code repos.
     pub code_repos: Vec<PathBuf>,
-    /// Glob patterns from `workflow.yaml` `deny`, e.g. `**/.env*`.
+    /// Glob patterns from `aiwf.yaml` `deny`, e.g. `**/.env*`.
     pub deny: Vec<String>,
 }
 

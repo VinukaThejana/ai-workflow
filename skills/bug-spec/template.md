@@ -4,7 +4,7 @@ title: <What is broken, in one line>
 status: draft
 kind: bug
 size: lite
-prd: { area: <area-slug>, brs: { BR-<n>: <hash> } }   # printed by: aiwf hash --specs <specs> prd <area> BR-<n>
+prd: { area: <area-slug>, brs: { BR-<n>: <hash> } }   # printed by: aiwf hash --docs <specs> prd <area> BR-<n>
 repos:
   <repo-name>: { branch: <base branch>, commit: <commit from .aiwf/state.json> }
 ---
@@ -27,7 +27,7 @@ Evidence: [`notes/evidence.md`](notes/evidence.md) (key line: `<repo/path:line>`
 
 ## Contracts
 
-<!-- The fix, one section per layer, headed `### <layer id>: <name>` (workflow.yaml layer ids),
+<!-- The fix, one section per layer, headed `### <layer id>: <name>` (aiwf.yaml layer ids),
      so /tickets can copy each into its ticket. Existing contracts only: a fix that needs a
      schema, API-contract or money-computation change goes through /spec. -->
 

@@ -1,13 +1,13 @@
-# Copy to .github/CODEOWNERS in a project's specs repo, then replace the teams.
+# Copy to .github/CODEOWNERS in a project's docs repo, then replace the teams.
 # Reviews are routed by path. A money change can't be told apart by path, so it needs a PR label.
 
 # Business rules: whoever owns them (tech lead or PM).
-/prds/                @your-org/product-owners
+/prds/             @your-org/product-owners
 
-# The platform map, and the config deciding what the agent reads and writes.
-/PLATFORM.md          @your-org/tech-leads
-/platform/            @your-org/tech-leads
-/workflow.yaml        @your-org/tech-leads
+# The architecture map, and the config deciding what the agent reads and writes.
+/ARCHITECTURE.md   @your-org/tech-leads
+/architecture/     @your-org/tech-leads
+/aiwf.yaml         @your-org/tech-leads
 
 # Specs and tickets: engineering.
-/specs/               @your-org/engineers
+/specs/            @your-org/engineers

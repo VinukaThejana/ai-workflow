@@ -5,8 +5,8 @@ You are a **fresh reviewer**. You haven't seen the conversation that produced th
 Read:
 - the spec;
 - every ticket in its `tickets/` folder;
-- `{{specs}}/workflow.yaml`;
-- `{{specs}}/PLATFORM.md`.
+- `{{docs}}/aiwf.yaml`;
+- `{{docs}}/ARCHITECTURE.md`.
 
 For every finding, report:
 - **Where:** the ticket file.
@@ -29,7 +29,7 @@ For every finding, report:
    - Titles use the layer's `surface`; the QA ticket is `[QA] <Area> – Integration`.
    - Labels are the layer's `jiraLabels` plus `spec-<KEY>`.
    - `type` is `bug` for a bug spec.
-   - Tests follow the repo's conventions, as PLATFORM.md's **Clients** describes for fixtures.
+   - Tests follow the repo's conventions, as ARCHITECTURE.md's **Clients** describes for fixtures.
 8. **Updates are safe.** When tickets already existed, numbers are kept for tickets that still apply, and superseded tickets are listed.
 
 Finish with a verdict: **clean** or **blocking** (list the blocking findings first).

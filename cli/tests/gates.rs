@@ -4,7 +4,7 @@
 //! the tree, and pins are content hashes.
 
 use aiwf::issues::Level;
-use aiwf::validate::validate_specs_repo;
+use aiwf::validate::validate_docs_repo;
 use std::path::{Path, PathBuf};
 
 const SPEC: &str = "specs/AC-12-evening-boost/spec.md";
@@ -45,7 +45,7 @@ impl Specs {
     }
 
     fn issues(&self) -> Vec<(Level, String)> {
-        validate_specs_repo(&self.root).into_iter().map(|issue| (issue.level, issue.to_string())).collect()
+        validate_docs_repo(&self.root).into_iter().map(|issue| (issue.level, issue.to_string())).collect()
     }
 }
 

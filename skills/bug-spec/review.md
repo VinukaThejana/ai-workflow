@@ -6,7 +6,7 @@ Read:
 - the bug spec;
 - its evidence note (`notes/evidence.md`);
 - the PRD it pins;
-- `{{specs}}/PLATFORM.md`.
+- `{{docs}}/ARCHITECTURE.md`.
 
 Verify the trace with CodeGraph (`codegraph explore -p <repo> "…"`, `callers`, `impact`).
 
@@ -24,7 +24,7 @@ For every finding, report:
 4. **The fix is at the cause.** Each Contracts section changes the code where it departs from the rule, not where the symptom shows. Every caller `impact` reports is covered under "Also affected".
 5. **Existing contracts only.** No schema, API-contract or money-computation change. If there is one, it's blocking: this belongs in `/spec`.
 6. **The regression test is real.** It names a test and what it asserts, and the argument for why it fails at the pinned commit follows the code path in the evidence.
-7. **Hard rules and Money.** Every PLATFORM.md **Hard rule** and **Money** rule is kept.
+7. **Hard rules and Money.** Every ARCHITECTURE.md **Hard rule** and **Money** rule is kept.
 8. **Damaged data is handled.** It's either repaired with a stated method, or left with a stated reason.
 9. **Pins complete.** Every repo the fix touches is in `repos:`.
 10. **Nothing assumed silently.** Gaps are Open questions with owners.

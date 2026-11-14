@@ -1,6 +1,6 @@
 # AI Workflow — Design
 
-Status: revision 4, 2026-11-05: as built after the five-reviewer review (A: sandbox and git safety; B: skill fixes; C1–C6: tiers, in-tree approval with hash pins, scoped questions, platform map split, specs-repo setup, evidence checks). Owner: Vinuka Kodituwakku.
+Status: revision 4, 2026-11-05: as built after the five-reviewer review (A: sandbox and git safety; B: skill fixes; C1–C6: tiers, in-tree approval with hash pins, scoped questions, architecture map split, docs-repo setup, evidence checks). Owner: Vinuka Kodituwakku.
 
 Turns a business requirement or bug into an approved **PRD**, then a technical **spec**, then clear, independently testable **tickets** a PM can assign. It's delivered as one Rust binary, `aiwf`, that works for any Pandyt project. Its Claude Code skills appear only inside a project's agent workspace. Ting (client Edine, GitHub `Edine-Services`) is the first project.
 
@@ -15,12 +15,12 @@ Turns a business requirement or bug into an approved **PRD**, then a technical *
 - **Evidence is checked, not trusted.** Cited `repo/path[:line]` must exist in the clones; a ticket's contract must be the spec's, verbatim.
 - **Gates are deterministic.** `aiwf validate` enforces them locally and in CI. Errors fail the check; warnings are always shown.
 - **Agents read; people decide.** In the workspace, the OS sandbox makes code repos read-only to the agent. The engineer approves every external write.
-- **Generic tooling, per-project config.** `ai-workflow` holds no client data. Projects describe themselves in their own specs repo (`workflow.yaml`, `PLATFORM.md`).
+- **Generic tooling, per-project config.** `ai-workflow` holds no client data. Projects describe themselves in their own docs repo (`aiwf.yaml`, `ARCHITECTURE.md`).
 
 ## Ownership
 
 - **The developer owns the PRD.** Whoever meets the client writes it with the agent. There's no separate business sign-off.
-- **A second developer or the tech lead approves each PR.** The author can't approve their own (branch protection plus `CODEOWNERS`; `docs/specs-repo-setup.md`).
+- **A second developer or the tech lead approves each PR.** The author can't approve their own (branch protection plus `CODEOWNERS`; `docs/docs-repo-setup.md`).
 - **The PM assigns tickets.**
 
 ## Size tiers
@@ -64,7 +64,7 @@ Within the PR the documents move from `draft` to `approved` together; the gates 
 
 | Gate | If broken |
 |---|---|
-| Schemas: `workflow.yaml`, PRD, spec and ticket headers (unknown fields rejected; branch names and remotes can't start with `-`) | error |
+| Schemas: `aiwf.yaml`, PRD, spec and ticket headers (unknown fields rejected; branch names and remotes can't start with `-`) | error |
 | References: layers → repos, ticket layer and repo (pinned by the spec), `blockedBy`, PRD area, spec folder key | error |
 | Requirement or scenario id duplicated | error |
 | Open-question item malformed (not `- **Q-n** (owner: …[, blocks: BR-n…]): …`, or `- None`), or `blocks:` names an unknown BR | error |
@@ -87,11 +87,11 @@ Parsing fails safe: any list item under an "Open questions" heading counts, code
 
 **Hashes:** 12 hex characters of SHA-256 over the text with trailing whitespace and surrounding blank lines removed. A BR's text runs from its `###`/`####` `BR-n` heading to the next heading of level 1–3. `aiwf hash prd <area> [BR-n…]` prints the `brs:` map; `aiwf hash spec <KEY>` prints the `specHash`.
 
-`ci/specs-check.yml` is the GitHub Actions check for a specs repo: errors fail it, and warnings become PR annotations. It needs no git history.
+`ci/docs-check.yml` is the GitHub Actions check for a docs repo: errors fail it, and warnings become PR annotations. It needs no git history.
 
 ## Evidence checks
 
-- **`aiwf citations [files…]`:** every `repo/path[:line]` cited in `PLATFORM.md`, `platform/*.md`, evidence notes and specs must exist in the workspace clones, with the line in range. A citation followed by `(origin/<branch> [commit])` is checked at that branch or commit instead. A document with `mappedAt: { <repo>: <commit> }` also warns on each cited file changed since that commit. `/prd`, `/spec` and `/bug-spec` run it before the fresh review.
+- **`aiwf citations [files…]`:** every `repo/path[:line]` cited in `ARCHITECTURE.md`, `architecture/*.md`, evidence notes and specs must exist in the workspace clones, with the line in range. A citation followed by `(origin/<branch> [commit])` is checked at that branch or commit instead. A document with `mappedAt: { <repo>: <commit> }` also warns on each cited file changed since that commit. `/prd`, `/spec` and `/bug-spec` run it before the fresh review.
 - **`aiwf drift <KEY>`:** how far each repo a spec pins has moved, and which files the spec cites have changed. `/tickets` runs it first.
 - **Contract copy gate:** above.
 
@@ -115,7 +115,7 @@ ai-workflow/
 │       ├── guard.rs         aiwf guard: advisory Bash hook (the sandbox is the boundary)
 │       ├── skills.rs        compiled-in skills, shared reference and agents, installed by sync
 │       ├── workspace_doc.rs the generated workspace CLAUDE.md
-│       ├── init.rs          aiwf init: a new project's workflow.yaml from the built-in template
+│       ├── init.rs          aiwf init: a new project's aiwf.yaml from the built-in template
 │       ├── doctor.rs        aiwf doctor: setup checks for a new person
 │       └── jira.rs          aiwf jira: show, comment, transition, create (when enabled)
 ├── skills/                  skill sources, compiled into aiwf
@@ -124,9 +124,9 @@ ai-workflow/
 │   ├── workspace-sync/
 │   ├── _reference/          documents.md, question-rounds.md, fresh-review.md, jira.md, jira-off.md, branches.md
 │   └── _agents/             fresh-reviewer.md
-├── templates/               workflow.yaml, user-config.yaml, workspace-CLAUDE.md, CODEOWNERS
-├── ci/specs-check.yml       CI check for a project's specs repo
-└── docs/                    DESIGN.md, specs-repo-setup.md
+├── templates/               aiwf.yaml, user-config.yaml, workspace-CLAUDE.md, CODEOWNERS
+├── ci/docs-check.yml       CI check for a project's docs repo
+└── docs/                    DESIGN.md, docs-repo-setup.md
 ```
 
 **Commands:** `aiwf init [specs]`, `aiwf doctor [specs]`, `aiwf validate [specs]`, `aiwf sync <specs>`, `aiwf hash prd|spec`, `aiwf citations`, `aiwf drift <KEY>`, `aiwf jira …`, and `aiwf guard <policy>` (the hook).
@@ -139,32 +139,32 @@ Everything one project's workflow uses sits under one folder, apart from develop
 ~/projects/pandyt/
 ├── ai-workflow/            the tool's source; no project data
 ├── workflow/<project>/
-│   ├── specs/              the project's specs repo (ting: the ting-specs repo)
+│   ├── specs/              the project's docs repo (ting: the ting-docs repo)
 │   └── workspace/          agent-only clones, written only by sync
 └── <client>/               development clones, dumps, documents (e.g. edine/)
 ```
 
-Nothing depends on these paths: every command takes the specs path, and `workspace:` in `workflow.yaml` (or `workspaces:` in the personal config) says where the clones go.
+Nothing depends on these paths: every command takes the docs repo's path, and `workspace:` in `aiwf.yaml` (or `workspaces:` in the personal config) says where the clones go.
 
-### Project specs repo (e.g. `~/projects/pandyt/workflow/ting/specs`, git on `main`)
+### Project docs repo (e.g. `~/projects/pandyt/workflow/ting/docs`, git on `main`)
 
 | Path | Purpose |
 |---|---|
-| `workflow.yaml` | Project id, workspace default, `specs.baseBranch`, repos (canonical remote, base branch, role, language), layers (repos, contract format, surface, labels), Jira (`enabled`, site, project, intake projects, issue and link types), deny patterns |
-| `PLATFORM.md` | The platform map's **core**, read every session: how to use the map, what the product is, **Hard rules**, **Money**, **Data model and ownership**, **How services communicate**, **Clients**, **Where things live**, **Known contradictions**. Skills find sections by heading. A `mappedAt` header pins the commits it was mapped at |
-| `platform/*.md` | Detail the core points to, read when a change touches that area (Ting: money, data, comms, clients, identity, infra, recipes, plus a dated release-status file). Facts cite `repo/path`; Confluence-only or inferred facts are marked; lists a repo owns are pointed to, not copied |
+| `aiwf.yaml` | Project id, workspace default, `docs.baseBranch`, repos (canonical remote, base branch, role, language), layers (repos, contract format, surface, labels), Jira (`enabled`, site, project, intake projects, issue and link types), deny patterns |
+| `ARCHITECTURE.md` | The architecture map's **core**, read every session: how to use the map, what the product is, **Hard rules**, **Money**, **Data model and ownership**, **How services communicate**, **Clients**, **Where things live**, **Known contradictions**. Skills find sections by heading. A `mappedAt` header pins the commits it was mapped at |
+| `architecture/*.md` | Detail the core points to, read when a change touches that area (Ting: money, data, comms, clients, identity, infra, recipes, plus a dated release-status file). Facts cite `repo/path`; Confluence-only or inferred facts are marked; lists a repo owns are pointed to, not copied |
 | `prds/<area>/prd.md` | One PRD per feature area, amended over time |
 | `prds/<area>/inputs/` | Source text (tickets, notes) and evidence notes |
 | `specs/<KEY>-<slug>/spec.md` | A spec or bug spec (`kind: feature` or `kind: bug`) |
 | `specs/<KEY>-<slug>/notes/` | The spec's evidence notes |
 | `specs/<KEY>-<slug>/tickets/NN-<slug>.md` | One ticket per file, with a YAML header |
-| `.github/CODEOWNERS`, branch protection, `.github/workflows/specs-check.yml` | Approval enforcement (`docs/specs-repo-setup.md`) |
+| `.github/CODEOWNERS`, branch protection, `.github/workflows/docs-check.yml` | Approval enforcement (`docs/docs-repo-setup.md`) |
 
-The specs repo can live anywhere. Every command takes its path.
+The docs repo can live anywhere. Every command takes its path.
 
 ### Agent workspace (`~/projects/pandyt/workflow/<project>/workspace/` for Ting)
 
-- **Clean clones** of every repo in `workflow.yaml`, used only by the agent.
+- **Clean clones** of every repo in `aiwf.yaml`, used only by the agent.
 - **`aiwf sync`** maintains them:
   - It only ever clones, fetches or fast-forwards, under a lock. It fetches **every** branch with `--prune`, so skills read other branches as `origin/<branch>` (`branches.md`) while the checkout, the index and the pins stay on the base branch.
   - It skips any clone with local changes, on another branch, with another origin, or that can't fast-forward, and exits 1.
@@ -172,9 +172,9 @@ The specs repo can live anywhere. Every command takes its path.
   - It indexes with CodeGraph: `init` on first clone, `sync` when HEAD moved, and a retry for any clone with no index. `/.codegraph/` is appended to each clone's `.git/info/exclude`.
   - It records synced repos (branch, commit) and skipped repos (reason) in `.aiwf/state.json`.
 - **Sync also rewrites these files** on every run, after the repos:
-  - **`CLAUDE.md`:** tier routing, read-only rules, the specs path, `codegraph explore -p <repo>` usage, and the repo and layer tables.
+  - **`CLAUDE.md`:** tier routing, read-only rules, the docs repo's path, `codegraph explore -p <repo>` usage, and the repo and layer tables.
   - **`.claude/settings.json`:** the **sandbox** is the boundary, enforced by the OS for Bash and its children (bubblewrap and socat on Linux, Seatbelt on macOS):
-    - writes are allowed in the workspace and specs repo, but not to any code repo entry except `.codegraph/`, and not to anything sync owns (`.aiwf/`, `.claude/`, `CLAUDE.md`, `workflow.yaml`);
+    - writes are allowed in the workspace and docs repo, but not to any code repo entry except `.codegraph/`, and not to anything sync owns (`.aiwf/`, `.claude/`, `CLAUDE.md`, `aiwf.yaml`);
     - reads are denied for secret files found in the clones, and for `~/.ssh`, `~/.aws`, `~/.gnupg` and `~/.config/aiwf`;
     - network is allowed only to Jira, when enabled;
     - there's no unsandboxed fallback and no bypass mode.
@@ -203,7 +203,7 @@ All four authoring skills are started by the engineer (`disable-model-invocation
 | `/bug-spec` | A bug spec: symptom, evidenced root cause, intended BR, fix per layer, a regression test failing today, damaged data | Same |
 | `/tickets` | Ticket files: one per repo per layer (contract copied verbatim), plus the QA ticket; or an update of existing ones | Drift checked; agreed split; `specHash` pinned; fresh review clean; 0 errors |
 | `/workspace-sync` | A request to the engineer to run `! aiwf sync` | A status table, with skipped repos explained |
-| `/ask` | A cited answer in chat, on the base branch or any other (`branches.md`); no document | Every claim cited, marked inferred, or marked not found; a `PLATFORM.md` correction offered when the answer shows one is needed |
+| `/ask` | A cited answer in chat, on the base branch or any other (`branches.md`); no document | Every claim cited, marked inferred, or marked not found; an `ARCHITECTURE.md` correction offered when the answer shows one is needed |
 
 **Question rounds:** every question carries a recommended answer worded so "yes" accepts it. The agent finds facts itself and puts decisions to the engineer. It treats the source ticket as a claim to test, not a specification. The rounds are done when the decision tree's frontier is empty.
 
@@ -233,7 +233,7 @@ All four authoring skills are started by the engineer (`disable-model-invocation
 
 ## Jira
 
-Switched by `jira.enabled` in `workflow.yaml`.
+Switched by `jira.enabled` in `aiwf.yaml`.
 
 - **Enabled:** `aiwf jira` reads tickets and posts comments, transitions (the project's clarification status) and creates as the engineer. Each write's exact text is shown and agreed first.
 - **Disabled** (Ting, for now):
@@ -247,10 +247,10 @@ Switched by `jira.enabled` in `workflow.yaml`.
 
 | Step | Status |
 |---|---|
-| 0. Prerequisites: specs repo as git on `main`, first commit | done; **no remote or branch protection yet** |
+| 0. Prerequisites: docs repo as git on `main`, first commit | done; **no remote or branch protection yet** |
 | 1. Foundation: schemas, `aiwf validate` | done |
 | 2. Workspace: sync, sandbox, CodeGraph, personal config, doctor | done |
-| 3. Platform map for Ting: `PLATFORM.md` core + `platform/` detail, `mappedAt` pinned, citations clean | done (awaiting review) |
+| 3. Architecture map for Ting: `ARCHITECTURE.md` core + `architecture/` detail, `mappedAt` pinned, citations clean | done (awaiting review) |
 | 4. `/prd`, `/spec`, `/bug-spec`, templates, reviews, shared reference, fresh-reviewer agent | done |
 | 5. Gates (tiers, in-tree approval, hash pins, scoped questions) and the CI check | done |
 | 6. `/tickets`, `aiwf drift`, `aiwf citations`, contract-copy gate | done |

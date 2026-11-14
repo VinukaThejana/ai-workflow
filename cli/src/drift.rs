@@ -39,8 +39,8 @@ pub struct RepoDrift {
 }
 
 /// The spec folder for `key_or_folder`: either `specs/<folder>` itself or the one starting `<KEY>-`.
-pub fn find_spec(specs_root: &Path, key_or_folder: &str) -> Result<PathBuf> {
-    let specs = specs_root.join("specs");
+pub fn find_spec(docs_root: &Path, key_or_folder: &str) -> Result<PathBuf> {
+    let specs = docs_root.join("specs");
     let direct = specs.join(key_or_folder);
     if direct.join("spec.md").is_file() {
         return Ok(direct);

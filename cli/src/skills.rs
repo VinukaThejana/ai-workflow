@@ -73,14 +73,14 @@ pub const AGENTS: &[(&str, &str)] = &[("fresh-reviewer.md", include_str!("../../
 pub const JIRA_OFF: &str = include_str!("../../skills/_reference/jira-off.md");
 
 /// The placeholders skill files may use. Anything else in `{{…}}` is a bug (a test checks).
-pub const PLACEHOLDERS: &[&str] = &["{{project}}", "{{specs}}", "{{workspace}}", "{{base_branch}}", "{{clarification_status}}", "{{sync_step}}"];
+pub const PLACEHOLDERS: &[&str] = &["{{project}}", "{{docs}}", "{{workspace}}", "{{base_branch}}", "{{clarification_status}}", "{{sync_step}}"];
 
 /// Values substituted into skill files.
 pub struct SkillContext<'a> {
     pub project: &'a str,
-    pub specs: &'a Path,
+    pub docs: &'a Path,
     pub workspace: &'a Path,
-    /// The specs repo's base branch (`specs.baseBranch`).
+    /// The docs repo's base branch (`docs.baseBranch`).
     pub base_branch: &'a str,
     /// The Jira status for "waiting on answers" (`jira.clarificationStatus`).
     pub clarification_status: &'a str,
@@ -90,10 +90,10 @@ pub struct SkillContext<'a> {
 
 /// `{{sync_step}}` with the sandbox on: sync writes the clones and reaches GitHub, which the
 /// sandbox forbids, so the engineer runs it.
-const SYNC_BY_ENGINEER: &str = "Ask the engineer to run `aiwf sync`. It must run outside the sandbox, because it writes the clones and reaches GitHub, and the `!` prefix does that:\n\n   ```\n   ! aiwf sync \"{{specs}}\"\n   ```\n\n   Wait for its output.";
+const SYNC_BY_ENGINEER: &str = "Ask the engineer to run `aiwf sync`. It must run outside the sandbox, because it writes the clones and reaches GitHub, and the `!` prefix does that:\n\n   ```\n   ! aiwf sync \"{{docs}}\"\n   ```\n\n   Wait for its output.";
 
 /// `{{sync_step}}` with the sandbox off: the agent runs sync itself.
-const SYNC_BY_AGENT: &str = "Run `aiwf sync` yourself with Bash, and wait for it to finish (it fetches every repo, and re-indexes the ones that moved):\n\n   ```\n   aiwf sync \"{{specs}}\"\n   ```";
+const SYNC_BY_AGENT: &str = "Run `aiwf sync` yourself with Bash, and wait for it to finish (it fetches every repo, and re-indexes the ones that moved):\n\n   ```\n   aiwf sync \"{{docs}}\"\n   ```";
 
 impl SkillContext<'_> {
     /// `template` with every placeholder filled in.
@@ -102,7 +102,7 @@ impl SkillContext<'_> {
         template
             .replace("{{sync_step}}", sync_step)
             .replace("{{project}}", self.project)
-            .replace("{{specs}}", &self.specs.display().to_string())
+            .replace("{{docs}}", &self.docs.display().to_string())
             .replace("{{workspace}}", &self.workspace.display().to_string())
             .replace("{{base_branch}}", self.base_branch)
             .replace("{{clarification_status}}", self.clarification_status)
@@ -181,12 +181,12 @@ pub fn install_agents(workspace: &Path, context: &SkillContext<'_>) -> Result<()
 }
 
 /// Installs every shipped skill, agent and the shared reference for `config`'s project.
-pub fn install_project_skills(config: &WorkflowConfig, workspace: &Path, specs: &Path) -> Result<()> {
+pub fn install_project_skills(config: &WorkflowConfig, workspace: &Path, docs: &Path) -> Result<()> {
     let context = SkillContext {
         project: &config.project,
-        specs,
+        docs,
         workspace,
-        base_branch: &config.specs.base_branch,
+        base_branch: &config.docs.base_branch,
         clarification_status: &config.jira.clarification_status,
         sandboxed: config.sandbox.enabled,
     };

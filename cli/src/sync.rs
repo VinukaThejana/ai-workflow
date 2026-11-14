@@ -125,13 +125,13 @@ pub struct RepoState {
 pub fn sync_workspace(
     config: &WorkflowConfig,
     user: &UserConfig,
-    specs_root: &Path,
+    docs_root: &Path,
     indexer: &dyn Fn(&Path, IndexMode) -> Option<String>,
 ) -> Result<(PathBuf, Vec<RepoResult>)> {
     let workspace = workspace_path(config, user);
     std::fs::create_dir_all(workspace.join(".aiwf")).with_context(|| format!("can't create {}", workspace.display()))?;
     let _lock = SyncLock::take(&workspace)?;
-    install_project_skills(config, &workspace, &absolute(specs_root))?;
+    install_project_skills(config, &workspace, &absolute(docs_root))?;
 
     // Git work runs in parallel; indexing runs one repo at a time to keep memory flat.
     let mut results: Vec<RepoResult> = std::thread::scope(|scope| {
@@ -160,9 +160,9 @@ pub fn sync_workspace(
     }
 
     // After the repos sync, so the sandbox's write denials list each clone's current entries.
-    write_workspace_settings(config, &workspace, specs_root)?;
+    write_workspace_settings(config, &workspace, docs_root)?;
     let state = write_state(&workspace, config, &results)?;
-    write_workspace_doc(config, &workspace, &absolute(specs_root), &state)?;
+    write_workspace_doc(config, &workspace, &absolute(docs_root), &state)?;
     Ok((workspace, results))
 }
 
@@ -246,7 +246,7 @@ fn sync_repo(workspace: &Path, repo: &Repo, user: &UserConfig) -> RepoResult {
     result(RepoOutcome::Synced { change, branch, commit: after.out, note })
 }
 
-/// Moves a clean clone from `current` to the configured `base` branch after `workflow.yaml`
+/// Moves a clean clone from `current` to the configured `base` branch after `aiwf.yaml`
 /// changed it. Only switches when nothing can be lost: `current` tracks a remote branch and has
 /// no commits of its own, and any existing local `base` has none either. Otherwise returns the
 /// reason the clone is skipped instead.

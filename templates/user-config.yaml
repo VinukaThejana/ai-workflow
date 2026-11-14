@@ -1,7 +1,7 @@
 # Personal aiwf settings for this machine. Never commit this file.
 # Copy to ~/.config/aiwf/config.yaml (or set $AIWF_CONFIG to its path).
 
-# Rewrites applied to every repo's `remote` from workflow.yaml before cloning.
+# Rewrites applied to every repo's `remote` from aiwf.yaml before cloning.
 # The longest matching `from` prefix wins. Delete the examples you don't need.
 remoteRewrites:
   # An SSH host alias from ~/.ssh/config, e.g. `Host github.com-work`
@@ -16,7 +16,7 @@ remoteRewrites:
 # jira:
 #   email: you@company.com
 
-# Where you keep each project's agent workspace, keyed by the project id in its workflow.yaml.
+# Where you keep each project's agent workspace, keyed by the project id in its aiwf.yaml.
 # Overrides that file's shared `workspace`. Leave it out to use the shared default.
 # workspaces:
 #   example: ~/code/workspaces/example

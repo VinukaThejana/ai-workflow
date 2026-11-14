@@ -8,7 +8,7 @@ You're setting up `aiwf` on a person's machine. Work through the steps in order.
 - Leave `.env*` files, keys, tokens and credential pages unread. Secrets the person sets go in their own shell profile, never in a file you write.
 - `aiwf doctor` is the source of truth. A `fail` line names its own fix: apply it and run doctor again.
 
-Paths below use the standard layout: `~/projects/pandyt/workflow/<project>/specs` for a project's specs repo, and `~/projects/pandyt/workflow/<project>/workspace` for its agent workspace. **`SPECS_REPO`** in any `aiwf` command means that specs repo folder (the one with `workflow.yaml`), never a single spec.
+Paths below use the standard layout: `~/projects/pandyt/workflow/<project>/docs` for a project's docs repo, and `~/projects/pandyt/workflow/<project>/workspace` for its agent workspace. **`DOCS_REPO`** in any `aiwf` command means that docs repo folder (the one with `aiwf.yaml`), never a single spec.
 
 ## 1. The machine (every person, once)
 
@@ -42,21 +42,21 @@ Paths below use the standard layout: `~/projects/pandyt/workflow/<project>/specs
    gh api repos/VinukaThejana/ai-workflow/contents/templates/user-config.yaml -H 'Accept: application/vnd.github.raw' > ~/.config/aiwf/config.yaml
    ```
    Then keep only the parts that apply, and delete the rest:
-   - `remoteRewrites`: when the repo URLs in a project's `workflow.yaml` only work through the SSH alias from step 2.
+   - `remoteRewrites`: when the repo URLs in a project's `aiwf.yaml` only work through the SSH alias from step 2.
    - `jira.email`: when the project has Jira on. **Person:** they create an API token at id.atlassian.com and add `export AIWF_JIRA_TOKEN=…` to their shell profile.
    - `workspaces`: when they want a workspace somewhere other than the shared default.
    - **Done when** `aiwf doctor` shows no `fail` line.
 
 ## 2. The project
 
-Ask the person which case applies: **joining** a project that already has a specs repo, or **starting** a new one.
+Ask the person which case applies: **joining** a project that already has a docs repo, or **starting** a new one.
 
 ### 2a. Joining an existing project
 
-1. **Clone the specs repo.** **Person:** they give its remote URL.
+1. **Clone the docs repo.** **Person:** they give its remote URL.
    ```sh
-   git clone <specs-remote> ~/projects/pandyt/workflow/<project>/specs
-   cd ~/projects/pandyt/workflow/<project>/specs
+   git clone <docs-remote> ~/projects/pandyt/workflow/<project>/docs
+   cd ~/projects/pandyt/workflow/<project>/docs
    ```
 2. **Run doctor on the project:** `aiwf doctor .`. Fix each `fail` and rerun. Read every `warn` line to the person: they're true, and some need a decision.
    - **Done when** there are no `fail` lines.
@@ -73,16 +73,16 @@ Ask the person which case applies: **joining** a project that already has a spec
    - the layers, i.e. the kinds of contract a spec defines (db, api, mobile…), and which repos each covers. Draft these from the repos' languages and roles, then confirm;
    - whether the workspace sandbox is on (`sandbox.enabled`);
    - whether Jira is on, and if so its site and project key.
-2. **Create the specs repo.** Ask before `git init`:
+2. **Create the docs repo.** Ask before `git init`:
    ```sh
-   mkdir -p ~/projects/pandyt/workflow/<project>/specs && cd $_
+   mkdir -p ~/projects/pandyt/workflow/<project>/docs && cd $_
    git init -b main
    aiwf init
    ```
-   `aiwf init` writes `workflow.yaml` from the template built into the installed `aiwf`. Replace every example value (`example`, `example-org`, `example-api`…) with the step 1 decisions. The comments explain each field. The untouched template already passes `aiwf validate`, so validation alone doesn't prove you're done.
+   `aiwf init` writes `aiwf.yaml` from the template built into the installed `aiwf`. Replace every example value (`example`, `example-org`, `example-api`…) with the step 1 decisions. The comments explain each field. The untouched template already passes `aiwf validate`, so validation alone doesn't prove you're done.
    - **Done when** no example value is left, `aiwf validate` reports 0 errors, and `aiwf doctor .` reaches every repo.
 3. **Sync,** as in 2a step 3.
-4. **Write the platform map.** This is `PLATFORM.md` at the root of the specs repo, plus `platform/*.md` for detail. The skills read it before every investigation. It needs these `##` sections:
+4. **Write the architecture map.** This is `ARCHITECTURE.md` at the root of the docs repo, plus `architecture/*.md` for detail. The skills read it before every investigation. It needs these `##` sections:
    - **Hard rules**
    - **Money**
    - **Data model and ownership**
@@ -94,7 +94,7 @@ Ask the person which case applies: **joining** a project that already has a spec
    Draft it from the code in the workspace, using CodeGraph (`codegraph explore -p <repo> "…"`). Cite each claim as `repo/path:line`, and record each repo's commit under `mappedAt:` in the header.
    **Person:** they review every hard rule. They know facts the code doesn't show, such as which environment serves real customers.
    - **Done when** `aiwf citations` reports 0 errors, and the person has approved the hard rules.
-5. **Commit.** Ask first, then commit `workflow.yaml`, `PLATFORM.md` and `platform/`. Hosting the specs repo is the person's decision. Ask; never create a remote repo on your own.
+5. **Commit.** Ask first, then commit `aiwf.yaml`, `ARCHITECTURE.md` and `architecture/`. Hosting the docs repo is the person's decision. Ask; never create a remote repo on your own.
 6. **Open the workspace,** as in 2a step 4.
 
 ## Hand-off
@@ -104,4 +104,4 @@ End with a short report:
 - the last `aiwf doctor` result, with any remaining `warn` lines;
 - what the person still has to do: the **Person** steps they haven't done yet, and committing or hosting anything you left uncommitted.
 
-To update later: rerun the step 1.3 install command with `--force`, then run `aiwf sync` in each specs repo.
+To update later: rerun the step 1.3 install command with `--force`, then run `aiwf sync` in each docs repo.

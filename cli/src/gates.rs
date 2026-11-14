@@ -1,7 +1,7 @@
 //! The approval and coverage gates: the rules that make PRD → spec → tickets a chain.
 //!
-//! "Approved" is `status: approved` in the tree being validated. Merging into the specs repo's
-//! protected base branch, after review, is what makes it real (see `docs/specs-repo-setup.md`).
+//! "Approved" is `status: approved` in the tree being validated. Merging into the docs repo's
+//! protected base branch, after review, is what makes it real (see `docs/docs-repo-setup.md`).
 //! What a later document was written from is pinned by content hash (see [`crate::hashes`]), so
 //! the gates need no git history and work the same for squash, rebase and merge commits.
 //!

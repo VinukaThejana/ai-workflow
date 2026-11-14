@@ -1,4 +1,4 @@
-//! Typed schemas for `workflow.yaml` and the PRD, spec and ticket headers.
+//! Typed schemas for `aiwf.yaml` and the PRD, spec and ticket headers.
 //!
 //! Every string with a format (Jira keys, commit hashes, requirement ids…) is a newtype that
 //! validates on deserialize, and every struct rejects unknown fields, so a typo like
@@ -133,17 +133,17 @@ pub enum DocStatus {
     Approved,
 }
 
-// ---------------------------------------------------------------- workflow.yaml
+// ---------------------------------------------------------------- aiwf.yaml
 
-/// `workflow.yaml` at the root of a project's specs repo.
+/// `aiwf.yaml` at the root of a project's docs repo.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct WorkflowConfig {
     pub project: Slug,
     /// Agent-only folder of clean clones; a leading `~` is expanded.
     pub workspace: Text,
-    /// The specs repo itself (the folder holding this file).
-    pub specs: SpecsRepo,
+    /// The docs repo itself (the folder holding this file).
+    pub docs: DocsRepo,
     pub repos: NonEmpty<Repo>,
     pub layers: NonEmpty<Layer>,
     pub jira: Jira,
@@ -155,10 +155,10 @@ pub struct WorkflowConfig {
     pub deny: Vec<Text>,
 }
 
-/// The specs repo's own settings.
+/// The docs repo's own settings.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct SpecsRepo {
+pub struct DocsRepo {
     /// The branch approved PRDs and specs are merged into. "Approved" means on this branch:
     /// `/spec` builds only from PRDs here, and `/tickets` only from specs here.
     pub base_branch: BranchName,
@@ -254,7 +254,7 @@ pub struct UserConfig {
     #[serde(default)]
     pub remote_rewrites: Vec<RemoteRewrite>,
     /// Where this person keeps each project's workspace, keyed by project id. Overrides
-    /// `workspace` in that project's `workflow.yaml`.
+    /// `workspace` in that project's `aiwf.yaml`.
     #[serde(default)]
     pub workspaces: BTreeMap<String, Text>,
     /// This person's Jira login. The API token comes from `$AIWF_JIRA_TOKEN`, never this file.
@@ -382,7 +382,7 @@ pub enum TicketType {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct TicketHeader {
     pub title: Text,
-    /// A layer id from `workflow.yaml`, or `qa` for the integration ticket.
+    /// A layer id from `aiwf.yaml`, or `qa` for the integration ticket.
     pub layer: Slug,
     /// Required for every layer except `qa`.
     #[serde(default)]

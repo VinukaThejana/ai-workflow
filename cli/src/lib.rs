@@ -1,11 +1,11 @@
 //! `aiwf`: tooling for Pandyt's requirement → PRD → spec → ticket workflow.
 //!
 //! Each subcommand is backed by a module here:
-//! - `aiwf init [specs-repo]`: [`init`], a new project's `workflow.yaml` from the template
-//! - `aiwf validate <specs-repo>`: [`validate`]
-//! - `aiwf sync <specs-repo>`: [`sync`], [`settings`] and [`skills`]
+//! - `aiwf init [docs-repo]`: [`init`], a new project's `aiwf.yaml` from the template
+//! - `aiwf validate <docs-repo>`: [`validate`]
+//! - `aiwf sync <docs-repo>`: [`sync`], [`settings`] and [`skills`]
 //! - `aiwf guard <policy>`: [`guard`], run by Claude Code as a PreToolUse hook
-//! - `aiwf doctor [specs-repo]`: [`doctor`]
+//! - `aiwf doctor [docs-repo]`: [`doctor`]
 //! - `aiwf citations [files]`: [`citations`], cited `repo/path:line` exist in the clones
 //! - `aiwf hash prd|spec …`: [`hashes`], the content hashes specs and tickets pin
 //! - `aiwf drift <spec>`: [`drift`], what moved in the pinned repos since a spec was written

@@ -1,4 +1,4 @@
-use aiwf::validate::validate_specs_repo;
+use aiwf::validate::validate_docs_repo;
 use std::path::{Path, PathBuf};
 
 fn fixture(name: &str) -> PathBuf {
@@ -6,18 +6,18 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 fn template() -> String {
-    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../templates/workflow.yaml")).unwrap()
+    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../templates/aiwf.yaml")).unwrap()
 }
 
-/// A specs repo containing only `workflow.yaml`.
+/// A docs repo containing only `aiwf.yaml`.
 fn repo_with_config(yaml: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("workflow.yaml"), yaml).unwrap();
+    std::fs::write(dir.path().join("aiwf.yaml"), yaml).unwrap();
     dir
 }
 
 fn render(root: &Path) -> Vec<String> {
-    validate_specs_repo(root).iter().map(ToString::to_string).collect()
+    validate_docs_repo(root).iter().map(ToString::to_string).collect()
 }
 
 #[test]
@@ -39,7 +39,7 @@ fn reports_every_broken_document_with_a_clear_reason() {
     for expected in [
         "prds/driver-earnings/prd.md: area 'driver-payouts' must match its folder name 'driver-earnings'".to_owned(),
         "specs/AC-14-no-prd/spec.md: must cite a PRD (prd) or explain why it has none (prdOverride)".to_owned(),
-        "specs/AC-14-no-prd/spec.md: repos lists 'acme-web', which isn't in workflow.yaml".to_owned(),
+        "specs/AC-14-no-prd/spec.md: repos lists 'acme-web', which isn't in aiwf.yaml".to_owned(),
         "specs/AC-13-bad-key/tickets/01-orphan.md: has no valid spec at specs/AC-13-bad-key/spec.md".to_owned(),
         format!("{tickets}/01-api.md: layer 'apii' isn't declared (declared: api, db, driver-app, qa)"),
         format!("{tickets}/02-driver.md: repo 'acme-api' isn't allowed for layer 'driver-app' (allowed: acme-driver-app)"),
@@ -59,20 +59,20 @@ fn rejects_unknown_fields_so_typos_are_caught() {
     let repo = repo_with_config(&template().replacen("baseBranch: main", "basebranch: main", 1));
     let issues = render(repo.path());
     assert_eq!(issues.len(), 1, "{issues:#?}");
-    assert!(issues[0].starts_with("workflow.yaml: specs.basebranch: unknown field `basebranch`"), "{issues:#?}");
+    assert!(issues[0].starts_with("aiwf.yaml: docs.basebranch: unknown field `basebranch`"), "{issues:#?}");
 }
 
 #[test]
 fn catches_layers_that_point_at_undeclared_repos() {
     let repo = repo_with_config(&template().replace("repos: [example-mobile]", "repos: [example-web]"));
-    assert_eq!(render(repo.path()), ["workflow.yaml: layer 'mobile' lists repo 'example-web', which isn't in repos"]);
+    assert_eq!(render(repo.path()), ["aiwf.yaml: layer 'mobile' lists repo 'example-web', which isn't in repos"]);
 }
 
 #[test]
-fn requires_the_specs_repo_base_branch() {
-    let repo = repo_with_config(&template().replace("specs:\n  baseBranch: main\n", ""));
+fn requires_the_docs_repo_base_branch() {
+    let repo = repo_with_config(&template().replace("docs:\n  baseBranch: main\n", ""));
     let issues = render(repo.path());
-    assert!(issues.iter().any(|line| line.contains("missing field `specs`")), "{issues:#?}");
+    assert!(issues.iter().any(|line| line.contains("missing field `docs`")), "{issues:#?}");
 }
 
 #[test]
@@ -83,7 +83,7 @@ fn a_spec_must_pin_branch_and_commit_for_each_repo() {
         std::fs::create_dir_all(target.parent().unwrap()).unwrap();
         std::fs::copy(fixture("valid").join(from), target).unwrap();
     };
-    copy("workflow.yaml");
+    copy("aiwf.yaml");
     copy("prds/driver-earnings/prd.md");
     let spec = dir.path().join("specs/AC-12-evening-boost/spec.md");
     std::fs::create_dir_all(spec.parent().unwrap()).unwrap();

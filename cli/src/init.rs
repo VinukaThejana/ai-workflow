@@ -1,4 +1,4 @@
-//! `aiwf init`: starts a new project's specs repo by writing `workflow.yaml` from the template
+//! `aiwf init`: starts a new project's docs repo by writing `aiwf.yaml` from the template
 //! compiled into this binary, so the template always matches the `aiwf` that validates it.
 
 use anyhow::{Context, bail};
@@ -6,14 +6,14 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-/// `templates/workflow.yaml`, as shipped with this version of `aiwf`.
-pub const WORKFLOW_TEMPLATE: &str = include_str!("../../templates/workflow.yaml");
+/// `templates/aiwf.yaml`, as shipped with this version of `aiwf`.
+pub const WORKFLOW_TEMPLATE: &str = include_str!("../../templates/aiwf.yaml");
 
-/// Writes the template to `<specs>/workflow.yaml`, creating `specs` if needed, and returns the
+/// Writes the template to `<docs>/aiwf.yaml`, creating `docs` if needed, and returns the
 /// file's path. Refuses if the file already exists, so a filled-in config is never overwritten.
-pub fn write_workflow_template(specs: &Path) -> anyhow::Result<PathBuf> {
-    std::fs::create_dir_all(specs).with_context(|| format!("can't create {}", specs.display()))?;
-    let path = specs.join(crate::config::CONFIG_FILE);
+pub fn write_workflow_template(docs: &Path) -> anyhow::Result<PathBuf> {
+    std::fs::create_dir_all(docs).with_context(|| format!("can't create {}", docs.display()))?;
+    let path = docs.join(crate::config::CONFIG_FILE);
     let mut file = match OpenOptions::new().write(true).create_new(true).open(&path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {

@@ -3,28 +3,28 @@ use aiwf::doctor::{Status, run_doctor};
 use aiwf::guard::{GuardPolicy, check_command};
 use aiwf::issues::Level;
 use aiwf::sync::{codegraph_indexer, sync_workspace};
-use aiwf::validate::validate_specs_repo;
+use aiwf::validate::validate_docs_repo;
 use clap::{Parser, Subcommand};
 use serde::Deserialize;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-/// What every `SPECS_REPO` argument means. One wording, so the commands can't drift apart.
-const SPECS_REPO_HELP: &str = "The project's specs repo: the folder with workflow.yaml, PLATFORM.md, \
-prds/ and specs/. Not a single spec";
+/// What every `DOCS_REPO` argument means. One wording, so the commands can't drift apart.
+const DOCS_REPO_HELP: &str = "The project's docs repo: the folder with aiwf.yaml, ARCHITECTURE.md, \
+prds/ and specs/";
 
 /// Pandyt's requirement → PRD → spec → ticket workflow.
 #[derive(Parser)]
 #[command(name = "aiwf", version, after_help = "\
-SPECS_REPO is the project's specs repo, the folder with workflow.yaml (e.g. ~/projects/pandyt/workflow/acme/specs).
-It is not a spec. Run commands from inside it and you can leave it out.
+DOCS_REPO is the project's docs repo, the folder with aiwf.yaml (e.g. ~/projects/pandyt/workflow/acme/docs).
+Run commands from inside it and you can leave it out.
 
 Examples:
-  aiwf init                                           start a new project's workflow.yaml
+  aiwf init                                           start a new project's aiwf.yaml
   aiwf doctor                                         check this machine only
-  aiwf doctor ~/projects/pandyt/workflow/acme/specs   also check the acme project
-  cd ~/projects/pandyt/workflow/acme/specs
+  aiwf doctor ~/projects/pandyt/workflow/acme/docs    also check the acme project
+  cd ~/projects/pandyt/workflow/acme/docs
   aiwf sync                                           clone or update acme's workspace
   aiwf validate                                       check acme's PRDs, specs and tickets")]
 struct Cli {
@@ -34,99 +34,99 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Start a new project: write workflow.yaml into its specs repo from the template built into
-    /// this aiwf. Never overwrites an existing file. Joining an existing project? Clone its specs
-    /// repo instead; its workflow.yaml is already there.
+    /// Start a new project: write aiwf.yaml into its docs repo from the template built into
+    /// this aiwf. Never overwrites an existing file. Joining an existing project? Clone its docs
+    /// repo instead; its aiwf.yaml is already there.
     #[command(after_help = "\
 Examples:
-  mkdir -p ~/projects/pandyt/workflow/acme/specs && cd $_
-  aiwf init                                         write ./workflow.yaml
-  aiwf init ~/projects/pandyt/workflow/acme/specs   the same, from anywhere
+  mkdir -p ~/projects/pandyt/workflow/acme/docs && cd $_
+  aiwf init                                         write ./aiwf.yaml
+  aiwf init ~/projects/pandyt/workflow/acme/docs    the same, from anywhere
 
 Then fill it in (each field is explained in its comments) and run `aiwf validate` until it reports 0 errors.")]
     Init {
-        #[arg(default_value = ".", value_name = "SPECS_REPO", help = SPECS_REPO_HELP)]
-        specs: PathBuf,
+        #[arg(default_value = ".", value_name = "DOCS_REPO", help = DOCS_REPO_HELP)]
+        docs: PathBuf,
     },
-    /// Check a specs repo's workflow.yaml, PRD, spec and ticket headers. Exits 1 on any error.
+    /// Check a docs repo's aiwf.yaml, PRD, spec and ticket headers. Exits 1 on any error.
     #[command(after_help = "\
 Examples:
-  aiwf validate                                         from inside the specs repo
-  aiwf validate ~/projects/pandyt/workflow/acme/specs   from anywhere")]
+  aiwf validate                                         from inside the docs repo
+  aiwf validate ~/projects/pandyt/workflow/acme/docs    from anywhere")]
     Validate {
-        #[arg(default_value = ".", value_name = "SPECS_REPO", help = SPECS_REPO_HELP)]
-        specs: PathBuf,
+        #[arg(default_value = ".", value_name = "DOCS_REPO", help = DOCS_REPO_HELP)]
+        docs: PathBuf,
     },
     /// Clone or fast-forward the workspace repos, index them and rewrite the safety settings.
     /// Remote URLs pass through `remoteRewrites` in ~/.config/aiwf/config.yaml (or $AIWF_CONFIG).
     /// Exits 1 if any repo was skipped.
     #[command(after_help = "\
 Examples:
-  aiwf sync                                         from inside the specs repo
-  aiwf sync ~/projects/pandyt/workflow/acme/specs   from anywhere
+  aiwf sync                                         from inside the docs repo
+  aiwf sync ~/projects/pandyt/workflow/acme/docs    from anywhere
 
-The workspace it fills is the `workspace` in that repo's workflow.yaml (or your personal override).")]
+The workspace it fills is the `workspace` in that repo's aiwf.yaml (or your personal override).")]
     Sync {
-        #[arg(default_value = ".", value_name = "SPECS_REPO", help = SPECS_REPO_HELP)]
-        specs: PathBuf,
+        #[arg(default_value = ".", value_name = "DOCS_REPO", help = DOCS_REPO_HELP)]
+        docs: PathBuf,
     },
     /// Claude Code PreToolUse hook: reads the hook JSON on stdin and exits 2 to block a command.
     Guard {
         /// The workspace's `.aiwf/guard.json`.
         policy: PathBuf,
     },
-    /// Check this machine's setup: tools, personal config and, given a specs repo, that
+    /// Check this machine's setup: tools, personal config and, given a docs repo, that
     /// project's config, repo access and workspace. Run it first. Exits 1 on any failure.
     #[command(after_help = "\
 Examples:
   aiwf doctor                                         this machine only: tools and personal config
-  aiwf doctor .                                       also the project whose specs repo you're in
-  aiwf doctor ~/projects/pandyt/workflow/acme/specs   also the acme project: repo access, Jira, workspace")]
+  aiwf doctor .                                       also the project whose docs repo you're in
+  aiwf doctor ~/projects/pandyt/workflow/acme/docs    also the acme project: repo access, Jira, workspace")]
     Doctor {
-        /// The project's specs repo: the folder with workflow.yaml, not a single spec. Leave it
+        /// The project's docs repo: the folder with aiwf.yaml, not a single spec. Leave it
         /// out to check only this machine.
-        #[arg(value_name = "SPECS_REPO")]
-        specs: Option<PathBuf>,
+        #[arg(value_name = "DOCS_REPO")]
+        docs: Option<PathBuf>,
     },
-    /// Check that every `repo/path[:line]` cited in the platform map, evidence notes and specs
+    /// Check that every `repo/path[:line]` cited in the architecture map, evidence notes and specs
     /// exists in the workspace clones. Exits 1 on any missing file or out-of-range line.
     #[command(after_help = "\
 Examples:
-  aiwf citations                                                            everything, from inside the specs repo
+  aiwf citations                                                            everything, from inside the docs repo
   aiwf citations prds/driver-earnings/inputs/2026-11-09-AC-12-evidence.md   one document
-  aiwf citations --specs ~/projects/pandyt/workflow/acme/specs              from anywhere")]
+  aiwf citations --docs ~/projects/pandyt/workflow/acme/docs                from anywhere")]
     Citations {
-        #[arg(long, default_value = ".", value_name = "SPECS_REPO", help = SPECS_REPO_HELP)]
-        specs: PathBuf,
-        /// Documents to check; by default PLATFORM.md, platform/*.md, evidence notes and specs.
+        #[arg(long, default_value = ".", value_name = "DOCS_REPO", help = DOCS_REPO_HELP)]
+        docs: PathBuf,
+        /// Documents to check; by default ARCHITECTURE.md, architecture/*.md, evidence notes and specs.
         files: Vec<PathBuf>,
     },
     /// Print the content hashes specs and tickets pin: a PRD's requirements (for a spec's
     /// `prd.brs`), or a spec (for its tickets' `specHash`).
     #[command(after_help = "\
-Examples, from inside the specs repo:
+Examples, from inside the docs repo:
   aiwf hash prd driver-earnings             every BR of prds/driver-earnings/prd.md
   aiwf hash prd driver-earnings BR-1 BR-3   only those BRs
   aiwf hash spec AC-12                      specs/AC-12-evening-boost/spec.md, by its key
   aiwf hash spec AC-12-evening-boost        the same spec, by its folder name")]
     Hash {
-        #[arg(long, default_value = ".", value_name = "SPECS_REPO", help = SPECS_REPO_HELP)]
-        specs: PathBuf,
+        #[arg(long, default_value = ".", value_name = "DOCS_REPO", help = DOCS_REPO_HELP)]
+        docs: PathBuf,
         #[command(subcommand)]
         what: HashCmd,
     },
     /// Show how far each repo a spec pins has moved in the workspace, and which files the spec
     /// cites have changed. `/tickets` runs it before writing tickets.
     #[command(after_help = "\
-SPEC is one spec inside the repo; --specs is the whole specs repo.
+SPEC is one spec inside the repo; --docs is the whole docs repo.
 
 Examples:
-  aiwf drift AC-12                                                 from inside the specs repo, by the spec's key
+  aiwf drift AC-12                                                 from inside the docs repo, by the spec's key
   aiwf drift AC-12-evening-boost                                   the same spec, by its folder name under specs/
-  aiwf drift --specs ~/projects/pandyt/workflow/acme/specs AC-12   from anywhere")]
+  aiwf drift --docs ~/projects/pandyt/workflow/acme/docs AC-12     from anywhere")]
     Drift {
-        #[arg(long, default_value = ".", value_name = "SPECS_REPO", help = SPECS_REPO_HELP)]
-        specs: PathBuf,
+        #[arg(long, default_value = ".", value_name = "DOCS_REPO", help = DOCS_REPO_HELP)]
+        docs: PathBuf,
         /// One spec: its Jira key (e.g. AC-12) or its folder name under specs/ (e.g.
         /// AC-12-evening-boost).
         spec: String,
@@ -134,15 +134,15 @@ Examples:
     /// Read and write Jira for the skills. Writes act as you: your personal config's
     /// `jira.email` plus an API token in $AIWF_JIRA_TOKEN.
     #[command(after_help = "\
-The specs repo's workflow.yaml gives the Jira site and project key.
+The docs repo's aiwf.yaml gives the Jira site and project key.
 
-Examples, from inside the specs repo:
+Examples, from inside the docs repo:
   aiwf jira show AC-12
   aiwf jira comment AC-12 --file comment.md
   aiwf jira create --summary \"Evening boost\" --file ticket.md --label backend")]
     Jira {
-        #[arg(long, default_value = ".", value_name = "SPECS_REPO", help = SPECS_REPO_HELP)]
-        specs: PathBuf,
+        #[arg(long, default_value = ".", value_name = "DOCS_REPO", help = DOCS_REPO_HELP)]
+        docs: PathBuf,
         #[command(subcommand)]
         action: JiraCmd,
     },
@@ -198,27 +198,27 @@ fn jira_key(value: &str) -> Result<String, String> {
 
 fn main() -> ExitCode {
     match Cli::parse().command {
-        Cmd::Init { specs } => init(&specs),
-        Cmd::Validate { specs } => validate(&specs),
-        Cmd::Sync { specs } => sync(&specs),
+        Cmd::Init { docs } => init(&docs),
+        Cmd::Validate { docs } => validate(&docs),
+        Cmd::Sync { docs } => sync(&docs),
         Cmd::Guard { policy } => guard(&policy),
-        Cmd::Doctor { specs } => doctor(specs.as_deref()),
-        Cmd::Citations { specs, files } => citations(&specs, &files),
-        Cmd::Hash { specs, what } => match hash(&specs, what) {
+        Cmd::Doctor { docs } => doctor(docs.as_deref()),
+        Cmd::Citations { docs, files } => citations(&docs, &files),
+        Cmd::Hash { docs, what } => match hash(&docs, what) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("error   {error:#}");
                 ExitCode::FAILURE
             }
         },
-        Cmd::Drift { specs, spec } => match drift(&specs, &spec) {
+        Cmd::Drift { docs, spec } => match drift(&docs, &spec) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("error   {error:#}");
                 ExitCode::FAILURE
             }
         },
-        Cmd::Jira { specs, action } => match jira(&specs, action) {
+        Cmd::Jira { docs, action } => match jira(&docs, action) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("error   {error:#}");
@@ -228,16 +228,16 @@ fn main() -> ExitCode {
     }
 }
 
-fn citations(specs: &Path, files: &[PathBuf]) -> ExitCode {
-    let (config, user) = match (load_workflow_config(specs), load_user_config(&user_config_path())) {
+fn citations(docs: &Path, files: &[PathBuf]) -> ExitCode {
+    let (config, user) = match (load_workflow_config(docs), load_user_config(&user_config_path())) {
         (Ok(config), Ok(user)) => (config, user),
         (Err(issue), _) | (_, Err(issue)) => {
             eprintln!("error   {issue}");
             return ExitCode::FAILURE;
         }
     };
-    let documents = if files.is_empty() { aiwf::citations::default_documents(specs) } else { files.to_vec() };
-    let issues = aiwf::citations::check_citations(&config, &user, specs, &documents);
+    let documents = if files.is_empty() { aiwf::citations::default_documents(docs) } else { files.to_vec() };
+    let issues = aiwf::citations::check_citations(&config, &user, docs, &documents);
     for issue in &issues {
         let level = if issue.level == Level::Error { "error" } else { "warning" };
         println!("{level:<7} {issue}");
@@ -247,7 +247,7 @@ fn citations(specs: &Path, files: &[PathBuf]) -> ExitCode {
     if errors > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
-fn hash(specs: &Path, what: HashCmd) -> anyhow::Result<()> {
+fn hash(docs: &Path, what: HashCmd) -> anyhow::Result<()> {
     use aiwf::frontmatter::split;
     use aiwf::hashes::{requirement_hashes, spec_hash};
     let body_of = |path: PathBuf| -> anyhow::Result<String> {
@@ -256,7 +256,7 @@ fn hash(specs: &Path, what: HashCmd) -> anyhow::Result<()> {
     };
     match what {
         HashCmd::Prd { area, brs } => {
-            let hashes = requirement_hashes(&body_of(specs.join("prds").join(&area).join("prd.md"))?);
+            let hashes = requirement_hashes(&body_of(docs.join("prds").join(&area).join("prd.md"))?);
             let picked: Vec<(String, String)> = if brs.is_empty() {
                 hashes.into_iter().collect()
             } else {
@@ -268,18 +268,18 @@ fn hash(specs: &Path, what: HashCmd) -> anyhow::Result<()> {
             println!("prd: {{ area: {area}, brs: {{ {} }} }}", entries.join(", "));
         }
         HashCmd::Spec { spec } => {
-            let folder = aiwf::drift::find_spec(specs, &spec)?;
+            let folder = aiwf::drift::find_spec(docs, &spec)?;
             println!("specHash: {}", spec_hash(&body_of(folder.join("spec.md"))?));
         }
     }
     Ok(())
 }
 
-fn drift(specs: &Path, spec: &str) -> anyhow::Result<()> {
+fn drift(docs: &Path, spec: &str) -> anyhow::Result<()> {
     use aiwf::drift::{Drift, find_spec, spec_drift};
-    let config = load_workflow_config(specs).map_err(|issue| anyhow::anyhow!("{issue}"))?;
+    let config = load_workflow_config(docs).map_err(|issue| anyhow::anyhow!("{issue}"))?;
     let user = load_user_config(&user_config_path()).map_err(|issue| anyhow::anyhow!("{issue}"))?;
-    let folder = find_spec(specs, spec)?;
+    let folder = find_spec(docs, spec)?;
     let results = spec_drift(&config, &user, &folder)?;
 
     let mut cited_changes = 0;
@@ -305,8 +305,8 @@ fn drift(specs: &Path, spec: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn jira(specs: &Path, action: JiraCmd) -> anyhow::Result<()> {
-    let config = load_workflow_config(specs).map_err(|issue| anyhow::anyhow!("{issue}"))?;
+fn jira(docs: &Path, action: JiraCmd) -> anyhow::Result<()> {
+    let config = load_workflow_config(docs).map_err(|issue| anyhow::anyhow!("{issue}"))?;
     let user = load_user_config(&user_config_path()).map_err(|issue| anyhow::anyhow!("{issue}"))?;
     let client = aiwf::jira::Jira::connect(&config, &user)?;
     let read = |file: &Path| std::fs::read_to_string(file).map_err(|error| anyhow::anyhow!("can't read {}: {error}", file.display()));
@@ -327,8 +327,8 @@ fn jira(specs: &Path, action: JiraCmd) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn doctor(specs: Option<&Path>) -> ExitCode {
-    let checks = run_doctor(specs, &user_config_path());
+fn doctor(docs: Option<&Path>) -> ExitCode {
+    let checks = run_doctor(docs, &user_config_path());
     for check in &checks {
         let label = match check.status {
             Status::Ok => "ok",
@@ -347,11 +347,11 @@ fn doctor(specs: Option<&Path>) -> ExitCode {
     }
 }
 
-fn init(specs: &Path) -> ExitCode {
-    match aiwf::init::write_workflow_template(specs) {
+fn init(docs: &Path) -> ExitCode {
+    match aiwf::init::write_workflow_template(docs) {
         Ok(path) => {
             println!("wrote {}", path.display());
-            println!("next: fill it in (its comments explain each field), then run `aiwf validate {}`", specs.display());
+            println!("next: fill it in (its comments explain each field), then run `aiwf validate {}`", docs.display());
             ExitCode::SUCCESS
         }
         Err(error) => {
@@ -361,8 +361,8 @@ fn init(specs: &Path) -> ExitCode {
     }
 }
 
-fn validate(specs: &Path) -> ExitCode {
-    let issues = validate_specs_repo(specs);
+fn validate(docs: &Path) -> ExitCode {
+    let issues = validate_docs_repo(docs);
     for issue in &issues {
         let level = match issue.level {
             Level::Error => "error",
@@ -375,8 +375,8 @@ fn validate(specs: &Path) -> ExitCode {
     if errors > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
-fn sync(specs: &Path) -> ExitCode {
-    let config = match load_workflow_config(specs) {
+fn sync(docs: &Path) -> ExitCode {
+    let config = match load_workflow_config(docs) {
         Ok(config) => config,
         Err(issue) => {
             eprintln!("error   {issue}");
@@ -390,7 +390,7 @@ fn sync(specs: &Path) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let (workspace, results) = match sync_workspace(&config, &user, specs, &codegraph_indexer) {
+    let (workspace, results) = match sync_workspace(&config, &user, docs, &codegraph_indexer) {
         Ok(outcome) => outcome,
         Err(error) => {
             eprintln!("error   {error:#}");

@@ -1,4 +1,4 @@
-//! Problems found in a specs repo.
+//! Problems found in a docs repo.
 
 use std::fmt;
 
@@ -9,7 +9,7 @@ pub enum Level {
     Warning,
 }
 
-/// One problem, tied to the file it was found in (relative to the specs repo root).
+/// One problem, tied to the file it was found in (relative to the docs repo root).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Issue {
     pub level: Level,
