@@ -2,7 +2,7 @@
 
 Pandyt's requirement-to-ticket workflow: **PRD → technical spec → contract-first tickets**, with enforced gates. It works for any project and holds no client data. Each project keeps its config, PRDs, specs and tickets in its own specs repo (e.g. `ting-specs`), which can live anywhere.
 
-Everything ships as one Rust binary, `aiwf`, with no runtime and no plugin to install. Its Claude Code skills (`/prd`, `/spec`, `/bug-spec`, `/tickets`, `/workspace-sync`) and the `fresh-reviewer` agent are compiled in. `aiwf sync` installs them into the agent workspace, so they appear only when Claude Code is started there.
+Everything ships as one Rust binary, `aiwf`, with no runtime and no plugin to install. Its Claude Code skills (`/ask`, `/prd`, `/spec`, `/bug-spec`, `/tickets`, `/workspace-sync`) and the `fresh-reviewer` agent are compiled in. `aiwf sync` installs them into the agent workspace, so they appear only when Claude Code is started there.
 
 Design: [`docs/DESIGN.md`](docs/DESIGN.md). Setting up a project's specs repo: [`docs/specs-repo-setup.md`](docs/specs-repo-setup.md).
 
@@ -58,7 +58,7 @@ Run `aiwf sync` from the installed binary, not from `target/`: the guard hook it
 aiwf init [SPECS_REPO]                    # start a new project: write workflow.yaml from the built-in template
 aiwf doctor [SPECS_REPO]                  # this machine's setup; given a specs repo, also its repo access and workspace
 aiwf validate [SPECS_REPO]                # workflow.yaml, every header and every gate; exit 1 on any error
-aiwf sync [SPECS_REPO]                    # clone/fast-forward the workspace, index it, write its sandbox, skills and CLAUDE.md
+aiwf sync [SPECS_REPO]                    # clone/fetch/fast-forward the workspace, index it, write its sandbox, skills and CLAUDE.md
 aiwf hash prd <area> [BR-n…]              # requirement hashes, as the `brs:` map a spec header pins
 aiwf hash spec <SPEC>                     # a spec's body hash, for its tickets' `specHash`
 aiwf citations [files…]                   # every cited `repo/path[:line]` exists in the clones; warns when a mapped file changed
@@ -146,7 +146,7 @@ Specs, evidence notes and the platform map cite code as `repo/path[:line]`. `aiw
 
 ## Workspace sync
 
-`aiwf sync` clones each repo in `workflow.yaml` into the agent-only workspace, or fast-forwards it to its base branch. It only ever clones or fast-forwards. If `workflow.yaml` changes a repo's base branch, sync switches the clone to the new branch, but only when nothing can be lost: the clone is clean, its current branch has no unpushed commits, and any local copy of the new branch has no commits of its own. Otherwise it skips the clone, as it does for local changes, a different `origin`, or a clone that can't fast-forward, and leaves it untouched (sync then exits 1).
+`aiwf sync` clones each repo in `workflow.yaml` into the agent-only workspace, or fast-forwards it to its base branch. It also fetches every other branch (pruning ones deleted on GitHub), so skills can read `origin/uat` or a feature branch without checking it out. It only ever clones, fetches or fast-forwards. If `workflow.yaml` changes a repo's base branch, sync switches the clone to the new branch, but only when nothing can be lost: the clone is clean, its current branch has no unpushed commits, and any local copy of the new branch has no commits of its own. Otherwise it skips the clone, as it does for local changes, a different `origin`, or a clone that can't fast-forward, and leaves it untouched (sync then exits 1).
 
 After a clone it runs `codegraph init`, after a fast-forward that moved HEAD it runs `codegraph sync`, and it retries the index of any clone that has none. It records each synced repo's commit, and each skipped repo's reason, in `<workspace>/.aiwf/state.json`; specs pin those commits. A lock stops two syncs running at once. The sandbox settings are written last, from the repos as they now are.
 
@@ -186,6 +186,7 @@ Git calls pass `--`/`--end-of-options` before any value from config, and SSH run
 
 | Skill | Does |
 |---|---|
+| `/ask` | A developer's question about how the platform works, on any branch or environment → a cited answer in chat; offers a `PLATFORM.md` correction when the answer shows the map is wrong or missing something. Writes nothing else |
 | `/prd` | Requirement (Jira ticket, notes, conversation) → a new or amended **area PRD**, in business language, through question rounds, then a fresh review |
 | `/spec` | Approved PRD requirements → a **contract-first spec**: one contract per layer, scenarios tied to requirements, repo pins, hash pins, citations check, fresh review |
 | `/bug-spec` | Bug report → evidenced root cause, the PRD rule it breaks (or a small amendment), the fix per layer, and a regression test that fails today |
@@ -194,7 +195,7 @@ Git calls pass `--`/`--end-of-options` before any value from config, and SSH run
 
 **Fresh review:** each authoring skill ends by handing the finished document's path to the `fresh-reviewer` agent (`.claude/agents/fresh-reviewer.md`, read-only tools). It starts with no conversation context, so it reviews what's written, not what was meant. Each round uses a new agent, at most 3 rounds, and an open question with an owner isn't a finding.
 
-Shared reference the skills follow (document conventions and size tiers, question rounds, fresh review, Jira rules) is written to `<workspace>/.aiwf/reference/`, from `skills/_reference/`. Skills refer to PLATFORM.md sections **by heading** (`documents.md` lists them), so the skills hold no project-specific detail.
+Shared reference the skills follow (document conventions and size tiers, question rounds, fresh review, Jira rules, reading other branches) is written to `<workspace>/.aiwf/reference/`, from `skills/_reference/`. Skills refer to PLATFORM.md sections **by heading** (`documents.md` lists them), so the skills hold no project-specific detail.
 
 **Jira** is off for Ting (`jira.enabled: false`): sync installs a Jira-off `jira.md`, so the skills take pasted ticket text, use `DRAFT-n` keys when there's no ticket, write tickets as markdown in the spec folder, and end each session with a **Jira to-do** list for the engineer. `aiwf jira` refuses to run. When enabled, every Jira write goes through `aiwf jira`, acting as the engineer (`jira.email` plus `$AIWF_JIRA_TOKEN`), and the skills show each write's exact text first.
 

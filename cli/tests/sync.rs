@@ -204,6 +204,27 @@ fn the_code_index_folder_never_counts_as_a_local_change() {
 }
 
 #[test]
+fn fetches_every_branch_and_prunes_deleted_ones_without_leaving_the_base() {
+    let root = tempfile::tempdir().unwrap();
+    let remote = Remote::new(root.path());
+    let (specs, config) = specs_repo(root.path(), &remote.url);
+    let (workspace, _) = sync_workspace(&config, &UserConfig::default(), &specs, &|_, _| None).unwrap();
+    let clone = workspace.join("acme-api");
+
+    // A branch created after the clone is readable after the next sync.
+    let hotfix = remote.commit_to("uat", "hotfix.ts");
+    sync_workspace(&config, &UserConfig::default(), &specs, &|_, _| None).unwrap();
+    assert_eq!(git(&clone, &["rev-parse", "origin/uat"]), hotfix);
+    assert_eq!(git(&clone, &["show", "origin/uat:hotfix.ts"]), "hotfix.ts");
+    assert_eq!(git(&clone, &["branch", "--show-current"]), "main");
+
+    // A branch deleted on the remote disappears.
+    git(&remote.seed, &["push", "--quiet", "origin", "--delete", "uat"]);
+    sync_workspace(&config, &UserConfig::default(), &specs, &|_, _| None).unwrap();
+    assert_eq!(git(&clone, &["branch", "-r", "--list", "origin/uat"]), "");
+}
+
+#[test]
 fn follows_a_base_branch_change_when_nothing_can_be_lost() {
     let root = tempfile::tempdir().unwrap();
     let remote = Remote::new(root.path());
@@ -296,6 +317,34 @@ fn citations_must_exist_and_mapped_files_that_changed_are_flagged() {
     sync_workspace(&config, &UserConfig::default(), &specs, &|_, _| None).unwrap();
     let issues = render();
     assert!(issues.iter().any(|line| line.starts_with("Warning") && line.contains("acme-api/boost.ts changed since it was mapped")), "{issues:#?}");
+}
+
+#[test]
+fn a_citation_naming_a_branch_is_checked_on_that_branch() {
+    let root = tempfile::tempdir().unwrap();
+    let remote = Remote::new(root.path());
+    let hotfix = remote.commit_to("uat", "hotfix.ts");
+    let (specs, config) = specs_repo(root.path(), &remote.url);
+    sync_workspace(&config, &UserConfig::default(), &specs, &|_, _| None).unwrap();
+
+    let note = specs.join("evidence.md");
+    let short = &hotfix[..7];
+    std::fs::write(
+        &note,
+        format!(
+            "ok acme-api/hotfix.ts:1 (origin/uat); ok acme-api/hotfix.ts:1 (origin/uat {short});\n\
+             long acme-api/hotfix.ts:5 (origin/uat); base acme-api/hotfix.ts:1; missing acme-api/hotfix.ts:1 (origin/qa)\n"
+        ),
+    )
+    .unwrap();
+    let issues: Vec<String> = aiwf::citations::check_citations(&config, &UserConfig::default(), &specs, &[note])
+        .iter()
+        .map(|issue| issue.to_string())
+        .collect();
+    assert_eq!(issues.len(), 3, "{issues:#?}");
+    assert!(issues.iter().any(|line| line.contains("hotfix.ts:5 (origin/uat), but acme-api/hotfix.ts has 1 lines")), "{issues:#?}");
+    assert!(issues.iter().any(|line| line.contains("hotfix.ts doesn't exist in the workspace clone")), "{issues:#?}");
+    assert!(issues.iter().any(|line| line.contains("doesn't exist in origin/qa")), "{issues:#?}");
 }
 
 #[test]

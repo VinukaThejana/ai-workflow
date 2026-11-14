@@ -62,7 +62,7 @@ Ask the person which case applies: **joining** a project that already has a spec
    - **Done when** there are no `fail` lines.
 3. **Sync:** `aiwf sync`. This clones every repo into the workspace, indexes it, and installs the skills and safety settings. A skipped repo means an access problem: go back to step 1.2 or 1.4.
    - **Done when** `aiwf sync` exits 0.
-4. **Open the workspace.** **Person:** `cd ~/projects/pandyt/workflow/<project>/workspace && claude`, and trust the folder when asked. The skills (`/prd`, `/spec`, `/bug-spec`, `/tickets`) appear only in that folder.
+4. **Open the workspace.** **Person:** `cd ~/projects/pandyt/workflow/<project>/workspace && claude`, and trust the folder when asked. The skills (`/ask`, `/prd`, `/spec`, `/bug-spec`, `/tickets`) appear only in that folder.
    - **Done when** typing `/prd` there offers the skill.
 
 ### 2b. Starting a new project

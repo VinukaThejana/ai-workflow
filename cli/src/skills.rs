@@ -31,6 +31,7 @@ macro_rules! skill_file {
 /// Every skill shipped with this binary.
 pub const SKILLS: &[Skill] = &[
     Skill { name: "workspace-sync", files: &[skill_file!("workspace-sync", "SKILL.md")] },
+    Skill { name: "ask", files: &[skill_file!("ask", "SKILL.md")] },
     Skill {
         name: "prd",
         files: &[skill_file!("prd", "SKILL.md"), skill_file!("prd", "template.md"), skill_file!("prd", "review.md")],
@@ -59,6 +60,7 @@ pub const REFERENCE: &[(&str, &str)] = &[
     ("question-rounds.md", include_str!("../../skills/_reference/question-rounds.md")),
     ("fresh-review.md", include_str!("../../skills/_reference/fresh-review.md")),
     ("jira.md", include_str!("../../skills/_reference/jira.md")),
+    ("branches.md", include_str!("../../skills/_reference/branches.md")),
 ];
 
 /// Where Claude Code project agents live.

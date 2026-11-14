@@ -11,7 +11,7 @@ Every change starts with a **size tier**, defined in `.aiwf/reference/documents.
 - **Lite:** one PR with the PRD amendment, a `size: lite` spec and at most two tickets.
 - **Full:** one PR with the PRD amendment, the spec and its tickets. Do the PRD first in its own PR when the client or PM must sign off the business rules.
 
-The commands are `/prd`, then `/spec` (or `/bug-spec` for a bug), then `/tickets`.
+The commands are `/prd`, then `/spec` (or `/bug-spec` for a bug), then `/tickets`. To answer a question about how {{project}} works, on any branch or environment, without writing a document, use `/ask`.
 
 ## Where your work goes
 
@@ -34,6 +34,8 @@ codegraph node    -p <repo> <symbol-or-file>           # one symbol's source, or
 ```
 
 A change usually crosses repos (entity → API → app). Query each repo it touches, and cite `repo/path:line` for every claim about current behaviour. For a repo marked *not indexed* below, fall back to grep and reading files.
+
+CodeGraph and the checkout cover each repo's base branch only. Other branches (an environment's, a feature's) are read through git without checking them out: `.aiwf/reference/branches.md`.
 
 ## Repos (synced {{synced_at}})
 

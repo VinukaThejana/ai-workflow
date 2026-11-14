@@ -103,7 +103,7 @@ An evidence note records what the code does today, citing `repo/path:line` for e
 
 ## Git
 
-You never run git commands that change anything; the guard hook refuses them. The engineer creates the branch, commits, and opens the PR. Read-only git (`log`, `show`, `diff`, `status`) is fine.
+You never run git commands that change anything; the guard hook refuses them. The engineer creates the branch, commits, and opens the PR. Read-only git (`log`, `show`, `diff`, `grep`, `status`) is fine. To read a branch other than the base, follow `branches.md`.
 
 ## Next moves after any session
 

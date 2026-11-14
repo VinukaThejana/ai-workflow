@@ -1,11 +1,11 @@
 ---
 name: workspace-sync
-description: Refresh the {{project}} workspace's read-only repos to their base branches. Use at the start of every /prd, /spec, /bug-spec or /tickets session, and on request.
+description: Refresh the {{project}} workspace's read-only repos to their base branches, and fetch every other branch. Use at the start of every /ask, /prd, /spec, /bug-spec or /tickets session, and on request.
 ---
 
 # Sync the {{project}} workspace
 
-The repos in this workspace are read-only clones used only for context. Only `aiwf sync` updates them: it fast-forwards each one to its base branch from `workflow.yaml`, and never touches a clone that has local changes.
+The repos in this workspace are read-only clones used only for context. Only `aiwf sync` updates them: it fetches every branch, fast-forwards each clone to its base branch from `workflow.yaml`, and never touches a clone that has local changes. Other branches are read as `origin/<branch>` (`{{workspace}}/.aiwf/reference/branches.md`).
 
 ## Steps
 

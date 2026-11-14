@@ -14,6 +14,7 @@ Read these first and follow them throughout:
 - `{{workspace}}/.aiwf/reference/question-rounds.md`: how to run the conversation
 - `{{workspace}}/.aiwf/reference/fresh-review.md`: how to dispatch the reviewer
 - `{{workspace}}/.aiwf/reference/jira.md`: reading the report, and Jira
+- `{{workspace}}/.aiwf/reference/branches.md`: reading the branch an environment runs, and citing it
 
 ## Steps
 
@@ -28,6 +29,7 @@ Read these first and follow them throughout:
    - *Done when* you can state the symptom precisely, with the conditions it appears under.
 
 3. **Find the root cause in the code.** Trace the path from the symptom to the cause with CodeGraph (`codegraph explore -p <repo> "…"`, `callers`, `impact`), across repos where the path crosses them.
+   - The bug happens on the branch its environment runs, which may differ from the base branch. Read that branch as `branches.md` says, and check whether the base branch already differs there (a fix that's merged but not yet deployed, or the reverse).
    - Write the trace to `specs/<KEY>-<slug>/notes/evidence.md`, starting with the repo pins, and citing `repo/path:line` at each hop.
    - If the code alone doesn't settle the cause, list the competing hypotheses and the one piece of data that would tell them apart (a log line, a row, a request), and ask for it.
    - *Done when* one cause is supported by evidence and explains every reported fact.

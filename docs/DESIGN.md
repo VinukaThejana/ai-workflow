@@ -91,7 +91,7 @@ Parsing fails safe: any list item under an "Open questions" heading counts, code
 
 ## Evidence checks
 
-- **`aiwf citations [files…]`:** every `repo/path[:line]` cited in `PLATFORM.md`, `platform/*.md`, evidence notes and specs must exist in the workspace clones, with the line in range. A document with `mappedAt: { <repo>: <commit> }` also warns on each cited file changed since that commit. `/prd`, `/spec` and `/bug-spec` run it before the fresh review.
+- **`aiwf citations [files…]`:** every `repo/path[:line]` cited in `PLATFORM.md`, `platform/*.md`, evidence notes and specs must exist in the workspace clones, with the line in range. A citation followed by `(origin/<branch> [commit])` is checked at that branch or commit instead. A document with `mappedAt: { <repo>: <commit> }` also warns on each cited file changed since that commit. `/prd`, `/spec` and `/bug-spec` run it before the fresh review.
 - **`aiwf drift <KEY>`:** how far each repo a spec pins has moved, and which files the spec cites have changed. `/tickets` runs it first.
 - **Contract copy gate:** above.
 
@@ -110,7 +110,7 @@ ai-workflow/
 │       ├── hashes.rs        requirement and spec content hashes
 │       ├── citations.rs     aiwf citations
 │       ├── drift.rs         aiwf drift
-│       ├── sync.rs          aiwf sync: clone/fast-forward, follow base-branch changes, index, lock
+│       ├── sync.rs          aiwf sync: clone/fetch/fast-forward, follow base-branch changes, index, lock
 │       ├── settings.rs      the workspace's .claude/settings.json (sandbox, deny rules, hook)
 │       ├── guard.rs         aiwf guard: advisory Bash hook (the sandbox is the boundary)
 │       ├── skills.rs        compiled-in skills, shared reference and agents, installed by sync
@@ -120,8 +120,9 @@ ai-workflow/
 │       └── jira.rs          aiwf jira: show, comment, transition, create (when enabled)
 ├── skills/                  skill sources, compiled into aiwf
 │   ├── prd/  spec/  bug-spec/  tickets/   SKILL.md + template.md (+ review.md)
+│   ├── ask/                 SKILL.md: cited answers, read-only
 │   ├── workspace-sync/
-│   ├── _reference/          documents.md, question-rounds.md, fresh-review.md, jira.md, jira-off.md
+│   ├── _reference/          documents.md, question-rounds.md, fresh-review.md, jira.md, jira-off.md, branches.md
 │   └── _agents/             fresh-reviewer.md
 ├── templates/               workflow.yaml, user-config.yaml, workspace-CLAUDE.md, CODEOWNERS
 ├── ci/specs-check.yml       CI check for a project's specs repo
@@ -165,7 +166,7 @@ The specs repo can live anywhere. Every command takes its path.
 
 - **Clean clones** of every repo in `workflow.yaml`, used only by the agent.
 - **`aiwf sync`** maintains them:
-  - It only ever clones or fast-forwards, under a lock.
+  - It only ever clones, fetches or fast-forwards, under a lock. It fetches **every** branch with `--prune`, so skills read other branches as `origin/<branch>` (`branches.md`) while the checkout, the index and the pins stay on the base branch.
   - It skips any clone with local changes, on another branch, with another origin, or that can't fast-forward, and exits 1.
   - It follows a base-branch change only when nothing can be lost.
   - It indexes with CodeGraph: `init` on first clone, `sync` when HEAD moved, and a retry for any clone with no index. `/.codegraph/` is appended to each clone's `.git/info/exclude`.
@@ -202,6 +203,7 @@ All four authoring skills are started by the engineer (`disable-model-invocation
 | `/bug-spec` | A bug spec: symptom, evidenced root cause, intended BR, fix per layer, a regression test failing today, damaged data | Same |
 | `/tickets` | Ticket files: one per repo per layer (contract copied verbatim), plus the QA ticket; or an update of existing ones | Drift checked; agreed split; `specHash` pinned; fresh review clean; 0 errors |
 | `/workspace-sync` | A request to the engineer to run `! aiwf sync` | A status table, with skipped repos explained |
+| `/ask` | A cited answer in chat, on the base branch or any other (`branches.md`); no document | Every claim cited, marked inferred, or marked not found; a `PLATFORM.md` correction offered when the answer shows one is needed |
 
 **Question rounds:** every question carries a recommended answer worded so "yes" accepts it. The agent finds facts itself and puts decisions to the engineer. It treats the source ticket as a claim to test, not a specification. The rounds are done when the decision tree's frontier is empty.
 

@@ -26,12 +26,16 @@ pub struct GuardPolicy {
 /// git subcommands that only read. Anything else is refused.
 const READ_ONLY_GIT: &[&str] = &[
     "status", "log", "diff", "show", "blame", "grep", "ls-files", "ls-tree", "rev-parse", "rev-list",
-    "describe", "shortlog", "cat-file", "name-rev", "branch", "remote", "config",
+    "describe", "shortlog", "cat-file", "name-rev", "branch", "remote", "config", "for-each-ref", "merge-base",
 ];
 const BRANCH_WRITE_FLAGS: &[&str] = &[
     "-d", "-D", "-m", "-M", "-c", "-C", "-f", "-u", "--delete", "--move", "--copy", "--force",
     "--set-upstream-to", "--unset-upstream", "--edit-description",
 ];
+/// `git branch` flags that put it in list mode, where a bare argument is a pattern or a commit,
+/// never a new branch name.
+const BRANCH_LIST_FLAGS: &[&str] =
+    &["-l", "--list", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"];
 const REMOTE_READ_ARGS: &[&str] = &["-v", "--verbose", "get-url", "show"];
 const CONFIG_READ_FLAGS: &[&str] = &["--get", "--get-all", "--get-regexp", "--list", "-l"];
 
@@ -81,11 +85,19 @@ fn check_git(words: &[String]) -> Option<String> {
     let has = |list: &[&str], arg: &String| list.contains(&arg.as_str());
 
     let refused = !READ_ONLY_GIT.contains(&sub)
-        || (sub == "branch" && args.iter().any(|arg| has(BRANCH_WRITE_FLAGS, arg) || !arg.starts_with('-')))
+        || (sub == "branch" && branch_writes(args))
         || (sub == "remote" && args.first().is_some_and(|arg| !has(REMOTE_READ_ARGS, arg)))
         || (sub == "config" && !args.iter().any(|arg| has(CONFIG_READ_FLAGS, arg)));
 
     refused.then(|| format!("git {sub} is blocked: the agent is read-only in this workspace. Ask the engineer to run it."))
+}
+
+/// Whether `git branch <args>` could change a branch: a write flag, or a bare argument (a new
+/// branch name) outside list mode.
+fn branch_writes(args: &[String]) -> bool {
+    let flag = |arg: &String| arg.split('=').next().unwrap_or(arg).to_owned();
+    let listing = args.iter().any(|arg| BRANCH_LIST_FLAGS.contains(&flag(arg).as_str()));
+    args.iter().any(|arg| BRANCH_WRITE_FLAGS.contains(&arg.as_str()) || (!listing && !arg.starts_with('-')))
 }
 
 fn check_secrets(words: &[String], deny: &[GlobMatcher], policy: &GuardPolicy) -> Option<String> {

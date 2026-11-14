@@ -1,4 +1,6 @@
-//! `aiwf sync`: brings the agent-only workspace up to date with each repo's base branch.
+//! `aiwf sync`: brings the agent-only workspace up to date with each repo's base branch, and
+//! fetches every other branch so skills can read them (`git show origin/uat:<path>`) without
+//! checking them out.
 
 use crate::config::{user_config_path, workspace_path};
 use crate::git::{first_line, git};
@@ -116,7 +118,7 @@ pub struct RepoState {
 /// Syncs every repo, indexes what needs it, and rewrites the workspace's safety settings, skills,
 /// state and `CLAUDE.md`.
 ///
-/// It only ever clones or fast-forwards. A clone with local changes, on another branch it can't
+/// It only ever clones, fetches or fast-forwards. A clone with local changes, on another branch it can't
 /// safely leave, with a different remote, or that can't fast-forward is skipped and left
 /// untouched, so a sync can never destroy work. Remotes are cloned from `user`'s rewritten URL.
 /// `indexer` returns a warning, if any.
@@ -217,11 +219,18 @@ fn sync_repo(workspace: &Path, repo: &Repo, user: &UserConfig) -> RepoResult {
             }
             note = Some(format!("switched from '{branch}' to '{}'", repo.base_branch));
         }
-        let fetch = run(&["fetch", "--quiet", "--end-of-options", "origin", &repo.base_branch]);
+        // Every branch, not just the base: skills read other branches (`origin/uat`…) without
+        // checking them out. The explicit refspec works even on a single-branch clone, and
+        // `--prune` drops branches deleted on the remote.
+        let fetch = run(&["fetch", "--quiet", "--prune", "origin", "+refs/heads/*:refs/remotes/origin/*"]);
         if !fetch.ok {
             return skipped(format!("fetch failed: {}", first_line(&fetch.err)));
         }
-        if !run(&["merge", "--ff-only", "--quiet", "FETCH_HEAD"]).ok {
+        let tracking = format!("refs/remotes/origin/{}", repo.base_branch);
+        if !run(&["rev-parse", "--verify", "--quiet", &tracking]).ok {
+            return skipped(format!("origin has no '{}' branch", repo.base_branch));
+        }
+        if !run(&["merge", "--ff-only", "--quiet", &tracking]).ok {
             return skipped("can't fast-forward (local commits?)".into());
         }
     }

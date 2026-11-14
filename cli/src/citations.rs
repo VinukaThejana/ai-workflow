@@ -1,5 +1,6 @@
 //! `aiwf citations`: checks that every `repo/path[:line]` a document cites exists in the
-//! workspace clones, with the line inside the file. It's deterministic, so it catches made-up or
+//! workspace clones, with the line inside the file. A citation followed by `(origin/<branch>
+//! [commit])` is checked on that branch or commit instead of the checkout. It's deterministic, so it catches made-up or
 //! mistyped evidence the fresh reviewer (the same kind of model as the author) may share.
 //!
 //! A document whose header has `mappedAt: { <repo>: <commit> }` (PLATFORM.md does) also gets a
@@ -17,9 +18,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-/// `repo/path/file.ext`, optionally `:line` or `:from-to`.
+/// `repo/path/file.ext`, optionally `:line` or `:from-to`, optionally followed by the branch it
+/// was read on: `(origin/uat)` or `(origin/uat 3f2c1ab)`. Without one, it's the base branch.
 static CITATION: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"([A-Za-z0-9][A-Za-z0-9_.-]*)/([A-Za-z0-9_./-]*[A-Za-z0-9_-]\.[A-Za-z0-9]+)(?::(\d+)(?:-(\d+))?)?").expect("valid pattern")
+    Regex::new(r"([A-Za-z0-9][A-Za-z0-9_.-]*)/([A-Za-z0-9_./-]*[A-Za-z0-9_-]\.[A-Za-z0-9]+)(?::(\d+)(?:-(\d+))?)?(?:\s*\((origin/[A-Za-z0-9_./-]+)(?:\s+([0-9a-f]{7,40}))?\))?").expect("valid pattern")
 });
 
 #[derive(Deserialize)]
@@ -85,10 +87,20 @@ pub fn check_citations(config: &WorkflowConfig, user: &UserConfig, specs_root: &
                 continue;
             }
             let path = &captures[2];
-            let file = workspace.join(repo).join(path);
             let cited = &captures[0];
-            let Ok(contents) = std::fs::read_to_string(&file) else {
-                issues.push(Issue::error(&label, format!("cites {cited}, but {repo}/{path} doesn't exist in the workspace clone")));
+            let clone = workspace.join(repo);
+            // A branch citation is read from git at its commit (or the branch tip), never the checkout.
+            let revision = captures.get(6).or(captures.get(5)).map(|m| m.as_str());
+            let contents = match revision {
+                Some(revision) => {
+                    let shown = git(&["show", &format!("{revision}:{path}")], Some(&clone));
+                    shown.ok.then_some(shown.out)
+                }
+                None => std::fs::read_to_string(clone.join(path)).ok(),
+            };
+            let Some(contents) = contents else {
+                let place = revision.map_or("the workspace clone".to_owned(), |revision| format!("{revision} (sync, then check the branch and commit)"));
+                issues.push(Issue::error(&label, format!("cites {cited}, but {repo}/{path} doesn't exist in {place}")));
                 continue;
             };
             let length = contents.lines().count();
@@ -99,6 +111,7 @@ pub fn check_citations(config: &WorkflowConfig, user: &UserConfig, specs_root: &
                 issues.push(Issue::error(&label, format!("cites {cited}, but {repo}/{path} has {length} lines")));
             }
             if let Some(pin) = mapped.get(repo)
+                && revision.is_none()
                 && changed_reported.insert(format!("{repo}/{path}"))
             {
                 let diff = git(&["diff", "--name-only", "--no-renames", &format!("{pin}..HEAD"), "--", path], Some(&workspace.join(repo)));
