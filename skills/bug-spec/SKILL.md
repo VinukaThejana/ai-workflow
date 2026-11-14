@@ -24,11 +24,12 @@ Read these first and follow them throughout:
    - *Done when* the preflight passed.
 
 2. **Take in the report** as `jira.md` says. The bug can come from any intake project in `aiwf.yaml`.
-   - Pull out the facts it gives: steps, expected vs actual, ids, times, app versions and environment.
+   - Pull out the facts it gives: steps, expected vs actual, ids, times, app versions and environment. After `/ask` in this session, the report can be that conversation (`documents.md`, **After `/ask`**).
    - If a fact you need is missing (an order id, a time, the environment), ask for exactly that fact.
    - *Done when* you can state the symptom precisely, with the conditions it appears under.
 
 3. **Find the root cause in the code.** Trace the path from the symptom to the cause with CodeGraph (`codegraph explore -p <repo> "…"`, `callers`, `impact`), across repos where the path crosses them.
+   - Start from any `/ask` findings in this session, re-checked (`documents.md`, **After `/ask`**).
    - The bug happens on the branch its environment runs, which may differ from the base branch. Read that branch as `branches.md` says, and check whether the base branch already differs there (a fix that's merged but not yet deployed, or the reverse).
    - Write the trace to `specs/<KEY>-<slug>/notes/evidence.md`, starting with the repo pins, and citing `repo/path:line` at each hop.
    - If the code alone doesn't settle the cause, list the competing hypotheses and the one piece of data that would tell them apart (a log line, a row, a request), and ask for it.

@@ -186,7 +186,7 @@ Git calls pass `--`/`--end-of-options` before any value from config, and SSH run
 
 | Skill | Does |
 |---|---|
-| `/ask` | A developer's question about how the platform works, on any branch or environment → a cited answer in chat; offers an `ARCHITECTURE.md` correction when the answer shows the map is wrong or missing something. Writes nothing else |
+| `/ask` | A developer's question about how the platform works, on any branch or environment → a cited answer in chat; offers an `ARCHITECTURE.md` correction when the answer shows the map is wrong or missing something, and names `/prd` or `/bug-spec` when the conversation turns into work; started in the same session, they pick up from its findings. Writes nothing else |
 | `/prd` | Requirement (Jira ticket, notes, conversation) → a new or amended **area PRD**, in business language, through question rounds, then a fresh review |
 | `/spec` | Approved PRD requirements → a **contract-first spec**: one contract per layer, scenarios tied to requirements, repo pins, hash pins, citations check, fresh review |
 | `/bug-spec` | Bug report → evidenced root cause, the PRD rule it breaks (or a small amendment), the fix per layer, and a regression test that fails today |

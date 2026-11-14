@@ -38,7 +38,8 @@ Answer only from these: the code in the workspace clones (any branch), their git
    - Then the evidence: each claim with its citation, in the order the code runs.
    - Mark anything you didn't read directly as **inferred**, with what it rests on. If the code doesn't settle it, say **not found in the code** and what would settle it.
    - Name the branch and commit you read.
-   - Where the code breaks a PRD rule or a hard rule, say so; if it's a bug the engineer wants fixed, the next move is `/bug-spec`.
+   - Where the code breaks a PRD rule or a hard rule, say so.
+   - When the conversation turns into work, name the next move: `/bug-spec` when the code breaks an intended rule and should be fixed; `/prd` when the code works as built but the business wants it to behave differently. The engineer starts it in this session, and it picks up from your findings.
    - *Done when* every sentence of the answer is either cited, marked inferred, or marked not found.
 
 5. **Correct the map.** If the answer contradicts `ARCHITECTURE.md` or an `architecture/` file, or fills a gap the next investigation would hit, show the exact edit (the section, the old text and the new, with citations) and ask before writing it. A changed hard rule needs the engineer's explicit approval. After an edit, run `aiwf citations --docs "{{docs}}" "{{docs}}/ARCHITECTURE.md"` (plus any `architecture/` file you edited) and fix every error. The engineer commits it.

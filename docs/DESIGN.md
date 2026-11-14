@@ -203,7 +203,7 @@ All four authoring skills are started by the engineer (`disable-model-invocation
 | `/bug-spec` | A bug spec: symptom, evidenced root cause, intended BR, fix per layer, a regression test failing today, damaged data | Same |
 | `/tickets` | Ticket files: one per repo per layer (contract copied verbatim), plus the QA ticket; or an update of existing ones | Drift checked; agreed split; `specHash` pinned; fresh review clean; 0 errors |
 | `/workspace-sync` | A request to the engineer to run `! aiwf sync` | A status table, with skipped repos explained |
-| `/ask` | A cited answer in chat, on the base branch or any other (`branches.md`); no document | Every claim cited, marked inferred, or marked not found; an `ARCHITECTURE.md` correction offered when the answer shows one is needed |
+| `/ask` | A cited answer in chat, on the base branch or any other (`branches.md`); no document | Every claim cited, marked inferred, or marked not found; an `ARCHITECTURE.md` correction offered when the answer shows one is needed; `/prd` or `/bug-spec` named as the next move when the conversation turns into work |
 
 **Question rounds:** every question carries a recommended answer worded so "yes" accepts it. The agent finds facts itself and puts decisions to the engineer. It treats the source ticket as a claim to test, not a specification. The rounds are done when the decision tree's frontier is empty.
 

@@ -22,7 +22,7 @@ Read these first and follow them throughout. They're the single source for the r
    - Read `{{docs}}/ARCHITECTURE.md`, at least **Hard rules** and **Where things live**.
    - *Done when* the preflight passed and you know the platform's hard rules.
 
-2. **Take in the requirement** as `jira.md` says: a ticket, pasted notes or a document, or a new ticket key if there's none.
+2. **Take in the requirement** as `jira.md` says: a ticket, pasted notes or a document, or a new ticket key if there's none. After `/ask` in this session, it can be what that conversation settled (`documents.md`, **After `/ask`**).
    - *Done when* you hold the full source text and its key.
 
 3. **Restate and challenge.** In one short message, tell the engineer:
@@ -43,6 +43,7 @@ Read these first and follow them throughout. They're the single source for the r
    - *Done when* the area is agreed, the PRD file exists, and you know every existing BR.
 
 5. **Investigate current behaviour.**
+   - Start from any `/ask` findings in this session, re-checked (`documents.md`, **After `/ask`**).
    - Use CodeGraph (`codegraph explore -p <repo> "…"`, guided by **Where things live**). Find what the platform does today in the parts this requirement touches, and the existing rules it must fit with: an existing model for the same thing, a cap, a schedule, a money rule, a paused feature.
    - Write it to `prds/<area>/inputs/<YYYY-MM-DD>-<KEY>-evidence.md`, starting with the repo pins, and citing `repo/path:line` for each claim.
    - If the requirement touches money, read ARCHITECTURE.md's **Money** section. Each open finance question it depends on becomes an Open question owned by Finance, with `blocks:` naming the affected BRs.

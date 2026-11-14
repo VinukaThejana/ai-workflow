@@ -95,6 +95,13 @@ These formats are parsed, so keep them exact. Every list item under Open questio
 
 An evidence note records what the code does today, citing `repo/path:line` for every claim. Find the facts with `codegraph explore -p <repo> "…"`, and start the note with the repo pins it was written against (copy them from `state.json`). Every statement about current behaviour in a PRD or spec must trace to a line in an evidence note.
 
+### After `/ask`
+
+When `/prd` or `/bug-spec` starts in a session that already ran `/ask`, that conversation is the starting point, not the evidence:
+- **Source text:** without a ticket, write what the conversation settled (the question, the answers that matter, and what the engineer wants changed or fixed) as the source input file, under a `DRAFT-n` key (`jira.md`).
+- **Findings:** reuse them to aim the investigation, then re-check each one you rely on. A sync since `/ask` may have moved the code. Copy each into the evidence note with its citation, so `aiwf citations` checks it; a finding on another branch keeps its `(origin/<branch> <commit>)` tag.
+- **Facts already given** (an order id, the environment, a time) don't need asking again.
+
 ## Pins
 
 - **`repos:`** pins each touched repo's branch and commit, copied from `{{workspace}}/.aiwf/state.json`. Only repos listed under `repos` there have pins. A repo under `skipped` must be synced before you rely on it.
