@@ -37,7 +37,7 @@ Prefer to do it yourself? See [Manual setup](#manual-setup).
 
 - **The docs repo** is where the documents live. You create branches, commit and open PRs **here**, like any repo. A document counts as approved once it's merged.
 - **The workspace** is for the agent. It reads the code there, but it writes only into the docs repo. Never work in it yourself; `aiwf sync` refreshes it.
-- **The skills** (`/ask`, `/prd`, `/spec`, `/bug-spec`, `/tickets`) are commands you type in Claude Code. They exist only in the workspace.
+- **The skills** (`/ask`, `/prd`, `/spec`, `/bug-spec`, `/tickets`, `/amend`) are commands you type in Claude Code. They exist only in the workspace.
 
 ## Daily use
 
@@ -56,6 +56,7 @@ Prefer to do it yourself? See [Manual setup](#manual-setup).
    | design how to build an approved PRD | `/spec AC-12` | a spec in `specs/AC-12-…/spec.md` |
    | specify a bug fix | `/bug-spec AC-15` | a bug spec with the root cause and a failing test |
    | split an approved spec into work | `/tickets AC-12` | one ticket per repo, plus a QA ticket |
+   | change an approved spec because the build showed it must differ | `/amend AC-12 the boost needs a cap field because…` | the spec change as a Decision, carried into every affected ticket |
 
    Each skill asks you questions in rounds, each with a recommended answer; reply "yes" to accept it. It ends with a fresh-eyes review and tells you the next step. No Jira ticket yet? It uses a `DRAFT-1`-style key.
 4. **Review, commit and open one PR** in the docs repo: the PRD, spec and tickets for one change go together. A teammate reviews it, and merging approves it.
@@ -63,6 +64,7 @@ Prefer to do it yourself? See [Manual setup](#manual-setup).
 Good to know:
 - **Bring your branch up to date before `/spec` and `/tickets`** (`git pull origin main`): they build only on approved documents, and the agent can't run git writes for you.
 - **`!` runs a command in your own shell** from the Claude prompt. When a skill asks you to run `! aiwf sync`, type exactly that.
+- **The build shows the spec is wrong?** Don't let the code drift from it: run `/amend <KEY>` on a new docs branch, and link that PR from your code PR.
 - **Small change?** Each skill first sizes the work. A one-repo change of a day or less needs no documents: you build it from the ticket.
 
 ## Commands

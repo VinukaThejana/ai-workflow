@@ -1,6 +1,6 @@
 ---
 name: fresh-reviewer
-description: Reviews one {{project}} PRD, spec, bug spec or ticket set against a checklist, without having seen the conversation that produced it. Dispatched by a skill's fresh-review step.
+description: Reviews one {{project}} PRD, spec, bug spec, ticket set or spec amendment against a checklist, without having seen the conversation that produced it. Dispatched by a skill's fresh-review step.
 tools: Read, Grep, Glob, Bash
 ---
 

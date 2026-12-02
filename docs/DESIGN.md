@@ -60,6 +60,8 @@ Within the PR the documents move from `draft` to `approved` together; the gates 
 
 **Requirement changes:** amend the PRD, then update the spec, then re-run `/tickets`, which updates the existing ticket files: it keeps numbers, adds new tickets, and lists superseded ones. The hash pins make every step visible: a changed BR warns on the spec, a changed spec warns on its tickets.
 
+**Changes found during the build:** when building a ticket shows the contract must differ, `/amend` changes the approved spec in its own PR. It records an `Amendment:` Decision, edits only the sections that change (keeping scenario ids and the `repos:` baseline), copies the change into every ticket that implements or relies on them, flags built tickets for reopening, and re-pins `specHash`. The code PR links the amendment PR. Business-rule changes go through `/prd` first; a new layer or repo is a new `/spec`.
+
 ## Gates (`aiwf validate`)
 
 | Gate | If broken |
@@ -127,6 +129,7 @@ ai-workflow/
 │       └── jira.rs          aiwf jira: show, comment, transition, create (when enabled)
 ├── skills/                  skill sources, compiled into aiwf
 │   ├── prd/  spec/  bug-spec/  tickets/   SKILL.md + template.md (+ review.md)
+│   ├── amend/               SKILL.md + review.md: change an approved spec during the build
 │   ├── ask/                 SKILL.md: cited answers, read-only
 │   ├── workspace-sync/
 │   ├── _reference/          documents.md, question-rounds.md, fresh-review.md, jira.md, jira-off.md, branches.md
@@ -203,7 +206,7 @@ The docs repo can live anywhere. Every command takes its path.
 
 ## Skills
 
-All four authoring skills are started by the engineer (`disable-model-invocation`), so they cost no always-loaded context. They share `documents.md` (tiers, conventions, chain, ids, pins), `question-rounds.md`, `fresh-review.md` and `jira.md`.
+All five authoring skills (`/prd`, `/spec`, `/bug-spec`, `/tickets`, `/amend`) are started by the engineer (`disable-model-invocation`), so they cost no always-loaded context. They share `documents.md` (tiers, conventions, chain, ids, pins), `question-rounds.md`, `fresh-review.md` and `jira.md`.
 
 | Skill | Output | Ends with |
 |---|---|---|
@@ -211,6 +214,7 @@ All four authoring skills are started by the engineer (`disable-model-invocation
 | `/spec` | `specs/<KEY>-<slug>/spec.md` with contracts per touched layer, BR-tagged scenarios, repo pins and BR hash pins, plus an evidence note | Same |
 | `/bug-spec` | A bug spec: symptom, evidenced root cause, intended BR, fix per layer, a regression test failing today, damaged data | Same |
 | `/tickets` | Ticket files: one per repo per layer (contract copied verbatim), plus the QA ticket; or an update of existing ones | Drift checked; agreed split; `specHash` pinned; fresh review clean; 0 errors |
+| `/amend` | An approved spec changed during the build: an `Amendment:` Decision, the changed sections, and every affected ticket updated | Citations clean; fresh review clean; 0 errors and no stale pins; built tickets named for reopening |
 | `/workspace-sync` | A request to the engineer to run `! aiwf sync` | A status table, with skipped repos explained |
 | `/ask` | A cited answer in chat, on the base branch or any other (`branches.md`); no document | Every claim cited, marked inferred, or marked not found; an `ARCHITECTURE.md` correction offered when the answer shows one is needed; `/prd` or `/bug-spec` named as the next move when the conversation turns into work |
 

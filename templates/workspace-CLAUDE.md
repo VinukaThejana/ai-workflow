@@ -11,7 +11,7 @@ Every change starts with a **size tier**, defined in `.aiwf/reference/documents.
 - **Lite:** one PR with the PRD amendment, a `size: lite` spec and at most two tickets.
 - **Full:** one PR with the PRD amendment, the spec and its tickets. Do the PRD first in its own PR when the client or PM must sign off the business rules.
 
-The commands are `/prd`, then `/spec` (or `/bug-spec` for a bug), then `/tickets`. To answer a question about how {{project}} works, on any branch or environment, without writing a document, use `/ask`.
+The commands are `/prd`, then `/spec` (or `/bug-spec` for a bug), then `/tickets`. When building an approved spec shows its contract must change, use `/amend`. To answer a question about how {{project}} works, on any branch or environment, without writing a document, use `/ask`.
 
 ## Where your work goes
 
