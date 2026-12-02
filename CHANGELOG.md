@@ -2,7 +2,7 @@
 
 Each release is a `vX.Y.Z` tag. `aiwf update` installs the newest one; then run `aiwf sync` in each docs repo, so its workspace gets the new skills. A **Breaking** entry says exactly what to change in a docs repo; raise its `aiwf:` line in the same PR.
 
-## Unreleased
+## 0.3.0 (2026-12-02)
 
 Added:
 - `/amend` changes an approved spec when building it shows a contract must differ: it records an `Amendment:` Decision, edits only what changes, copies the change into every affected ticket (flagging built ones for reopening), and re-pins `specHash`. The code PR links the amendment PR. Run `aiwf sync` after updating to get it.
