@@ -48,6 +48,7 @@ pub const SKILLS: &[Skill] = &[
         name: "tickets",
         files: &[skill_file!("tickets", "SKILL.md"), skill_file!("tickets", "template.md"), skill_file!("tickets", "review.md")],
     },
+    Skill { name: "amend", files: &[skill_file!("amend", "SKILL.md"), skill_file!("amend", "review.md")] },
 ];
 
 /// Where shared reference lives in the workspace: material several skills point at, kept in one

@@ -129,6 +129,7 @@ Git calls pass `--`/`--end-of-options` before any value from config, and SSH run
 | `/spec` | Approved PRD requirements → a **contract-first spec**: one contract per layer, scenarios tied to requirements, repo pins, hash pins, citations check, fresh review |
 | `/bug-spec` | Bug report → evidenced root cause, the PRD rule it breaks (or a small amendment), the fix per layer, and a regression test that fails today |
 | `/tickets` | Approved spec → one self-contained markdown ticket per repo and layer (contract copied in, acceptance criteria from scenarios), plus the QA ticket; runs drift first; updates existing tickets when the spec changed |
+| `/amend` | A technical change found while building an approved spec → a Decision, the changed spec sections, and the change copied into every ticket that implements or relies on them (built tickets flagged for reopening), with `specHash` re-pinned; business-rule changes go to `/prd` first |
 | `/workspace-sync` | Asks the engineer to refresh the read-only repos |
 
 **Fresh review:** each authoring skill ends by handing the finished document's path to the `fresh-reviewer` agent (`.claude/agents/fresh-reviewer.md`, read-only tools). It starts with no conversation context, so it reviews what's written, not what was meant. Each round uses a new agent, at most 3 rounds, and an open question with an owner isn't a finding.

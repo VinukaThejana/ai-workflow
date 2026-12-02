@@ -24,6 +24,14 @@ When unsure between lite and full, choose full. A bug is lite unless its fix cha
 - **A spec without any PRD** records `prdOverride: <reason>`. Reviewers see it as a warning *(validated)*.
 - **Tickets need their spec approved** *(validated)*. There's no exception.
 
+## Changing an approved spec
+
+Once a spec is merged, it changes only through a PR of its own:
+- **A technical change found while building** (a contract, scenario or rollout detail): `/amend <KEY>`. It records a Decision and carries the change into the tickets.
+- **A business rule change:** `/prd` amends the BR first, then `/amend` follows it into the spec.
+
+Code that departs from its spec's contract waits for the amendment: the code PR links the amendment PR, which merges first or together with it.
+
 ## Before you start: preflight
 
 1. **The docs repo must be a git repo with a `{{base_branch}}` branch.** Check with `git -C "{{docs}}" rev-parse --verify {{base_branch}}`. If that fails, stop and ask the engineer to make the first commit there.
