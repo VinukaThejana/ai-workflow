@@ -2,7 +2,7 @@
 
 Each release is a `vX.Y.Z` tag. `aiwf update` installs the newest one; then run `aiwf sync` in each docs repo, so its workspace gets the new skills. A **Breaking** entry says exactly what to change in a docs repo; raise its `aiwf:` line in the same PR.
 
-## Unreleased
+## 0.4.0 (2026-12-08)
 
 Added:
 - The agent can branch, stage, commit and push in the docs repo, each when the engineer agrees. It pushes with `aiwf docs push <workspace>/.aiwf/guard.json`, the one call the workspace sandbox lets reach GitHub; it pushes the current branch, refuses the base branch and never forces. Code repos stay read-only. Run `aiwf sync` after updating: it writes the new sandbox exception and write-locks the docs repo's `.git/config` and `.git/hooks`.
