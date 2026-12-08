@@ -35,7 +35,7 @@ Code that departs from its spec's contract waits for the amendment: the code PR 
 ## Before you start: preflight
 
 1. **The docs repo must be a git repo with a `{{base_branch}}` branch.** Check with `git -C "{{docs}}" rev-parse --verify {{base_branch}}`. If that fails, stop and ask the engineer to make the first commit there.
-2. **Ask the engineer to bring their branch up to date with `{{base_branch}}`** (pull or rebase). Other people's merged PRD amendments may be missing otherwise. You can't run git writes yourself.
+2. **Ask the engineer to bring their branch up to date with `{{base_branch}}`** (pull or rebase). Other people's merged PRD amendments may be missing otherwise. You can't pull: the sandbox has no network.
 3. **Freshness:** run `/workspace-sync` at the start of every session, before you read any code. PRDs describe current behaviour and specs pin the commits you read, so both need the latest base branches.
 
 ## ARCHITECTURE.md sections the skills rely on
@@ -118,11 +118,17 @@ When `/prd` or `/bug-spec` starts in a session that already ran `/ask`, that con
 
 ## Git
 
-You never run git commands that change anything; the guard hook refuses them. The engineer creates the branch, commits, and opens the PR. Read-only git (`log`, `show`, `diff`, `grep`, `status`) is fine. To read a branch other than the base, follow `branches.md`.
+In the code repos, git is read-only (`log`, `show`, `diff`, `grep`, `status`). To read a branch other than the base, follow `branches.md`.
+
+In the docs repo you may also branch, stage, commit and push, each only after the engineer agrees:
+- **Branch:** `git -C "{{docs}}" switch -c <KEY>-<slug>` from an up-to-date `{{base_branch}}`. Never commit on `{{base_branch}}`.
+- **Commit:** `git -C "{{docs}}" add <paths>` and `git -C "{{docs}}" commit -m "<message>"`. Stage only the files this change wrote.
+- **Push:** run exactly `aiwf docs push {{workspace}}/.aiwf/guard.json`, alone, with nothing chained to it. It's the only call the sandbox lets reach GitHub. It pushes the current branch, refuses `{{base_branch}}`, and never forces. `git push` is refused.
+- **Not yours:** pull, fetch, merge, rebase, reset, and anything that discards work. Opening the PR is the engineer's, from the link the push prints.
 
 ## Next moves after any session
 
 Tell the engineer:
 - set `status: approved` only when the rules above hold;
-- commit on a branch, and open one PR for the change (PRD amendment, spec and tickets together, unless it's PRD first);
+- commit on a branch and push it (you can do both, when they agree), then open one PR for the change (PRD amendment, spec and tickets together, unless it's PRD first);
 - the PR merges after review by someone other than the author.

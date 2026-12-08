@@ -1,6 +1,7 @@
 use aiwf::config::{CONFIG_FILE, load_user_config, load_workflow_config, user_config_path};
 use aiwf::release::{Version, install_command, latest_release, latest_release_cached};
 use aiwf::doctor::{Status, run_doctor};
+use aiwf::docs_push::push_docs;
 use aiwf::guard::{GuardPolicy, check_command};
 use aiwf::issues::Level;
 use aiwf::sync::{codegraph_indexer, sync_workspace};
@@ -86,6 +87,11 @@ The workspace it fills is the `workspace` in that repo's aiwf.yaml (or your pers
         /// The workspace's `.aiwf/guard.json`.
         policy: PathBuf,
     },
+    /// Commands the agent runs on the docs repo.
+    Docs {
+        #[command(subcommand)]
+        action: DocsCmd,
+    },
     /// Check this machine's setup: tools, personal config and, given a docs repo, that
     /// project's config, repo access and workspace. Run inside a docs repo, it checks that
     /// project too. Run it first. Exits 1 on any failure.
@@ -160,6 +166,16 @@ Examples, from inside the docs repo:
 }
 
 #[derive(Subcommand)]
+enum DocsCmd {
+    /// Push the docs repo's current branch to origin. Refuses the base branch and never forces.
+    /// The agent's sandbox lets only this exact call reach GitHub (`aiwf sync` sets it up).
+    Push {
+        /// The workspace's `.aiwf/guard.json`, which names the docs repo.
+        policy: PathBuf,
+    },
+}
+
+#[derive(Subcommand)]
 enum HashCmd {
     /// Requirement hashes of `prds/<area>/prd.md`, as a `brs:` map to paste into a spec header.
     /// Name BRs to pin only those; otherwise every requirement is printed.
@@ -215,6 +231,16 @@ fn main() -> ExitCode {
         Cmd::Validate { docs } => validate(&docs),
         Cmd::Sync { docs } => sync(&docs),
         Cmd::Guard { policy } => guard(&policy),
+        Cmd::Docs { action: DocsCmd::Push { policy } } => match read_policy(&policy).map_err(anyhow::Error::msg).and_then(|policy| push_docs(&policy)) {
+            Ok(report) => {
+                println!("{report}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("error   {error:#}");
+                ExitCode::FAILURE
+            }
+        },
         Cmd::Doctor { docs } => {
             // Inside a docs repo, check that project too.
             let here = Path::new(CONFIG_FILE).is_file().then(|| PathBuf::from("."));
@@ -521,6 +547,14 @@ struct ToolInput {
     command: Option<String>,
 }
 
+/// Loads a workspace's `.aiwf/guard.json`.
+fn read_policy(path: &Path) -> Result<GuardPolicy, String> {
+    std::fs::read_to_string(path)
+        .map_err(|error| error.to_string())
+        .and_then(|text| serde_json::from_str(&text).map_err(|error| error.to_string()))
+        .map_err(|error| format!("can't load policy {} ({error}). Run `aiwf sync`.", path.display()))
+}
+
 /// Exit 2 blocks the tool call and shows the reason to the agent. Fails closed on bad input or policy.
 fn guard(policy_path: &Path) -> ExitCode {
     let block = |reason: String| {
@@ -541,12 +575,9 @@ fn guard(policy_path: &Path) -> ExitCode {
         return ExitCode::SUCCESS;
     };
 
-    let policy: GuardPolicy = match std::fs::read_to_string(policy_path)
-        .map_err(|error| error.to_string())
-        .and_then(|text| serde_json::from_str(&text).map_err(|error| error.to_string()))
-    {
+    let policy = match read_policy(policy_path) {
         Ok(policy) => policy,
-        Err(error) => return block(format!("workspace guard: can't load policy ({error}). Run `aiwf sync`.")),
+        Err(error) => return block(format!("workspace guard: {error}")),
     };
 
     let cwd = input.cwd.unwrap_or_else(|| std::env::current_dir().unwrap_or_default());

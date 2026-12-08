@@ -7,6 +7,8 @@ fn policy() -> GuardPolicy {
     GuardPolicy {
         workspace: PathBuf::from(WS),
         code_repos: vec![PathBuf::from(format!("{WS}/acme-api")), PathBuf::from(format!("{WS}/acme-entities"))],
+        docs: PathBuf::from("/docs"),
+        docs_base_branch: "main".into(),
         deny: vec!["**/.env*".into(), "**/*.dump".into(), "**/*.sql".into()],
     }
 }
@@ -69,4 +71,37 @@ fn blocks_git_writes_secret_paths_and_changes_to_code_repos() {
 fn a_repo_name_prefix_is_not_the_repo() {
     // `acme-api-docs` starts with `acme-api` as a string, but it's a different folder.
     assert_eq!(check("rm -rf acme-api-docs/old", WS), None);
+}
+
+#[test]
+fn the_docs_repo_allows_branching_staging_and_committing() {
+    for (command, cwd) in [
+        ("git switch -c AC-12-evening-boost", "/docs"),
+        ("git -C /docs switch AC-12-evening-boost", WS),
+        ("git branch AC-13-refunds", "/docs/specs"),
+        ("git add specs/AC-12-evening-boost", "/docs"),
+        ("git -C ../docs commit -m 'Spec AC-12'", "/"),
+        ("git -c core.quotePath=false commit -m x", "/docs"),
+    ] {
+        assert_eq!(check(command, cwd), None, "should allow: {command} in {cwd}");
+    }
+}
+
+#[test]
+fn the_docs_repo_refuses_pushes_discarded_work_and_redirected_git() {
+    for (command, cwd, reason) in [
+        ("git push origin AC-12", "/docs", "aiwf docs push /ws/acme/.aiwf/guard.json"),
+        ("git switch -C main", "/docs", "git switch is blocked"),
+        ("git switch --discard-changes main", "/docs", "git switch is blocked"),
+        ("git branch -D AC-12", "/docs", "git branch is blocked"),
+        ("git reset HEAD~1", "/docs", "git reset is blocked"),
+        ("git pull", "/docs", "git pull is blocked"),
+        // The same commands aimed at a code repo stay read-only.
+        ("git -C /ws/acme/acme-api commit -m x", "/docs", "read-only in this workspace"),
+        ("git --git-dir=/ws/acme/acme-api/.git commit -m x", "/docs", "read-only in this workspace"),
+        ("git --work-tree /ws/acme/acme-api add .", "/docs", "read-only in this workspace"),
+    ] {
+        let refused = check(command, cwd).unwrap_or_else(|| panic!("should block: {command}"));
+        assert!(refused.contains(reason), "{command}: {refused}");
+    }
 }

@@ -16,11 +16,13 @@ pub const POLICY_FILE: &str = ".aiwf/guard.json";
 /// Builds the workspace settings and guard policy. The boundary is Claude Code's **sandbox**,
 /// enforced by the OS (bubblewrap on Linux, Seatbelt on macOS) for Bash and everything it starts:
 /// - writes: the workspace and docs repo only, and within them nothing in a code repo except its
-///   `.codegraph/` index, and nothing sync owns (state, policy, settings, skills, `aiwf.yaml`);
+///   `.codegraph/` index, and nothing sync owns (state, policy, settings, skills, `aiwf.yaml`),
+///   nor the docs repo's `.git/config` and `.git/hooks`, which the unsandboxed push trusts;
 /// - reads: not the secret files found in the clones, nor `~/.ssh`, `~/.aws`, `~/.gnupg` or the
 ///   personal aiwf config;
 /// - network: only the Jira host, when Jira is enabled;
-/// - no unsandboxed fallback, and no bypass-permissions mode.
+/// - no unsandboxed fallback, and no bypass-permissions mode. The one exception is the exact
+///   `aiwf docs push <policy>` call ([`crate::docs_push`]), which needs the network and SSH keys.
 ///
 /// With `sandbox.enabled: false` in `aiwf.yaml` the block is `{ "enabled": false }`, and only
 /// the permission rules and the hook below remain.
@@ -48,6 +50,8 @@ pub fn workspace_settings(
     let policy = GuardPolicy {
         workspace: workspace.to_path_buf(),
         code_repos,
+        docs: docs.clone(),
+        docs_base_branch: config.docs.base_branch.to_string(),
         deny: config.deny.iter().map(ToString::to_string).collect(),
     };
 
@@ -61,6 +65,10 @@ pub fn workspace_settings(
         workspace.join(".claude/**"),
         workspace.join("CLAUDE.md"),
         docs.join(CONFIG_FILE),
+        // `aiwf docs push` runs git here outside the sandbox: the agent mustn't set its remote,
+        // SSH command or hooks.
+        docs.join(".git/config"),
+        docs.join(".git/hooks/**"),
     ];
 
     let locked = locked_repo_entries(&policy.code_repos);
@@ -78,7 +86,7 @@ pub fn workspace_settings(
         .collect();
 
     let sandbox = match config.sandbox.enabled {
-        true => sandbox(config, workspace, &policy.code_repos, &locked, &protected),
+        true => sandbox(config, workspace, &policy.code_repos, &locked, &protected, &docs_push_command(workspace)),
         false => json!({ "enabled": false }),
     };
 
@@ -131,10 +139,23 @@ fn locked_repo_entries(code_repos: &[PathBuf]) -> Vec<LockedEntry> {
     locked
 }
 
+/// The exact command the agent runs to push the docs repo. It's an exact match, so only this
+/// policy file, which the agent can't write, takes the call out of the sandbox.
+pub fn docs_push_command(workspace: &Path) -> String {
+    format!("aiwf docs push {}", workspace.join(POLICY_FILE).display())
+}
+
 /// The `sandbox` block. Write denials are the locked repo entries plus the files sync owns, and
 /// secret reads are the concrete files the deny patterns match, so the rules rely only on plain
 /// path denials, never on glob support. Sync regenerates it every run.
-fn sandbox(config: &WorkflowConfig, workspace: &Path, code_repos: &[PathBuf], locked: &[LockedEntry], protected: &[PathBuf]) -> Value {
+fn sandbox(
+    config: &WorkflowConfig,
+    workspace: &Path,
+    code_repos: &[PathBuf],
+    locked: &[LockedEntry],
+    protected: &[PathBuf],
+    docs_push: &str,
+) -> Value {
     let mut deny_write: Vec<String> = locked.iter().map(|entry| entry.path.display().to_string()).collect();
     deny_write.extend(protected.iter().map(|path| path.display().to_string().trim_end_matches("/**").to_owned()));
 
@@ -151,6 +172,7 @@ fn sandbox(config: &WorkflowConfig, workspace: &Path, code_repos: &[PathBuf], lo
         "enabled": true,
         "failIfUnavailable": true,
         "allowUnsandboxedCommands": false,
+        "excludedCommands": [docs_push],
         "filesystem": { "denyWrite": deny_write, "denyRead": deny_read },
         "network": { "allowedDomains": allowed_domains },
     })

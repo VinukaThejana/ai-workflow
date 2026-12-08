@@ -18,10 +18,11 @@ aiwf hash spec <SPEC>                     # a spec's body hash, for its tickets'
 aiwf citations [files…]                   # every cited `repo/path[:line]` exists in the clones; warns when a mapped file changed
 aiwf drift <SPEC>                         # how far the repos a spec pins have moved; which cited files changed
 aiwf guard <policy>                       # Claude Code PreToolUse hook, written into the workspace by sync (advisory)
+aiwf docs push <policy>                   # push the docs repo's current branch; the agent's one way out of the sandbox
 aiwf jira …                               # Jira reads and writes for the skills (off while `jira.enabled: false`)
 ```
 
-You run `doctor`, `sync`, `update`, `init` and sometimes `validate`. The skills run `hash`, `citations`, `drift` and `jira`, and Claude Code runs `guard`.
+You run `doctor`, `sync`, `update`, `init` and sometimes `validate`. The skills run `hash`, `citations`, `drift`, `jira` and `docs push`, and Claude Code runs `guard`.
 
 `hash`, `citations`, `drift` and `jira` take the docs repo as `--docs <DOCS_REPO>` instead. `<SPEC>` is one spec inside it: its key (`AC-12`) or its folder name under `specs/` (`AC-12-evening-boost`).
 
@@ -111,6 +112,8 @@ Each sync rewrites `<workspace>/.claude/settings.json` from `aiwf.yaml`. The bou
 - **Reads:** not the secret files sync finds in the clones (the `deny` patterns, expanded into real paths), and not `~/.ssh`, `~/.aws`, `~/.gnupg` or `~/.config/aiwf`.
 - **Network:** only the Jira host, and only when Jira is enabled.
 - **No way around it:** `allowUnsandboxedCommands: false`, `failIfUnavailable: true` and `disableBypassPermissionsMode: "disable"`.
+- **One exception, for pushing the docs repo:** `excludedCommands` holds the exact text `aiwf docs push <workspace>/.aiwf/guard.json`, so only that call runs outside the sandbox, with your SSH keys and network. Claude Code keeps a call sandboxed when anything is chained to it, and still asks permission for it. The command pushes the docs repo's current branch to `origin` with hooks off; it refuses the base branch and never forces. What it trusts is write-locked: the policy file, and the docs repo's `.git/config` (the remote) and `.git/hooks`. An organization that enforces the sandbox through managed settings ignores a workspace's `excludedCommands`; then the push fails and the engineer pushes instead.
+- **Git:** the guard allows branching, staging and committing in the docs repo only; in the code repos git stays read-only, and the sandbox write-locks their `.git` too.
 
 Permission deny rules repeat the read and edit limits for Claude's own Read and Edit tools, which the sandbox doesn't cover. `aiwf guard`, the Bash hook, is **advisory**: it explains common refusals early, but it's string parsing, not a boundary.
 
