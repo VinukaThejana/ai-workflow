@@ -2,7 +2,7 @@ use aiwf::config::load_workflow_config;
 use aiwf::doctor::{Status, run_doctor};
 use aiwf::drift::{Drift, find_spec, spec_drift};
 use aiwf::schema::{UserConfig, WorkflowConfig};
-use aiwf::settings::workspace_settings;
+use aiwf::settings::{docs_push_command, workspace_settings};
 use aiwf::sync::{Change, IndexMode, STATE_FILE, WorkspaceState, sync_workspace};
 use aiwf::workspace_doc::WORKSPACE_DOC;
 use std::cell::RefCell;
@@ -488,6 +488,12 @@ fn the_sandbox_denies_writes_to_repos_except_the_index_and_reads_of_found_secret
         "no Edit rule may cover {index}: {edit_denials:#?}"
     );
     assert!(deny_write.contains(&format!("{}/aiwf.yaml", docs.display())));
+    // The unsandboxed docs push trusts the docs repo's remote and hooks, so the agent can't write them.
+    for entry in [".git/config", ".git/hooks"] {
+        assert!(deny_write.contains(&docs.join(entry).display().to_string()), "{entry}: {deny_write:#?}");
+    }
+    assert_eq!(sandbox["excludedCommands"], serde_json::json!([docs_push_command(&workspace)]));
+    assert_eq!(docs_push_command(&workspace), format!("aiwf docs push {}/.aiwf/guard.json", workspace.display()));
     assert!(deny_read.contains(&path("config/.env.local")), "{deny_read:#?}");
     assert!(deny_read.contains(&"~/.ssh".to_owned()));
     assert_eq!(settings["permissions"]["disableBypassPermissionsMode"], "disable");
@@ -519,6 +525,7 @@ fn settings_deny_secrets_and_code_repo_edits_by_absolute_path() {
         format!("\"/usr/local/bin/aiwf\" guard \"{ws}/.aiwf/guard.json\"")
     );
     assert_eq!(policy.code_repos, [workspace.join("acme-api")]);
+    assert_eq!((policy.docs.as_path(), policy.docs_base_branch.as_str()), (docs.as_path(), "main"));
 
     let inside = workspace.join("acme-api/docs");
     let error = workspace_settings(&config, &workspace, &inside, binary).unwrap_err();

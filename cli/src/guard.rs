@@ -1,11 +1,14 @@
 //! `aiwf guard`: an **advisory** Bash hook. It refuses common commands the workspace forbids (git
-//! writes, naming protected files, `rm`/`mv`/… into a code repo) with a message explaining why.
+//! writes outside the docs repo, naming protected files, `rm`/`mv`/… into a code repo) with a
+//! message explaining why. In the docs repo the agent may branch, stage and commit; it pushes
+//! through `aiwf docs push` ([`crate::docs_push`]), never `git push`.
 //!
 //! It is string parsing, so it's easy to get around (`sh -c`, globs, variables, `cd x && …`). It
 //! is not the boundary. The boundary is Claude Code's sandbox, which `aiwf sync` configures in the
 //! workspace settings (see [`crate::settings`]) and the OS enforces.
 
 use crate::paths::resolve;
+use crate::settings::POLICY_FILE;
 use globset::{Glob, GlobMatcher};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -19,6 +22,10 @@ pub struct GuardPolicy {
     pub workspace: PathBuf,
     /// Absolute paths of the read-only code repos.
     pub code_repos: Vec<PathBuf>,
+    /// Absolute path of the docs repo, the one repo the agent may commit in.
+    pub docs: PathBuf,
+    /// The docs repo's base branch, which `aiwf docs push` refuses to push.
+    pub docs_base_branch: String,
     /// Glob patterns from `aiwf.yaml` `deny`, e.g. `**/.env*`.
     pub deny: Vec<String>,
 }
@@ -36,6 +43,10 @@ const BRANCH_WRITE_FLAGS: &[&str] = &[
 /// never a new branch name.
 const BRANCH_LIST_FLAGS: &[&str] =
     &["-l", "--list", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"];
+/// git subcommands that change only the local docs repo, on top of [`READ_ONLY_GIT`].
+const DOCS_GIT: &[&str] = &["add", "commit", "switch", "branch"];
+/// `git switch` flags that can throw away work: resetting a branch or discarding changes.
+const SWITCH_DISCARD_FLAGS: &[&str] = &["-C", "--force-create", "-f", "--force", "--discard-changes"];
 const REMOTE_READ_ARGS: &[&str] = &["-v", "--verbose", "get-url", "show"];
 const CONFIG_READ_FLAGS: &[&str] = &["--get", "--get-all", "--get-regexp", "--list", "-l"];
 
@@ -64,32 +75,77 @@ pub fn check_command(command: &str, cwd: &Path, policy: &GuardPolicy) -> Option<
         .split(command)
         .map(tokenize)
         .find_map(|words| {
-            check_git(&words)
+            check_git(&words, cwd, policy)
                 .or_else(|| check_secrets(&words, &deny, policy))
                 .or_else(|| check_mutation(&words, cwd, policy))
         })
 }
 
-fn check_git(words: &[String]) -> Option<String> {
+fn check_git(words: &[String], cwd: &Path, policy: &GuardPolicy) -> Option<String> {
     let program = words.first()?;
     if program != "git" && !program.ends_with("/git") {
         return None;
     }
 
+    // Find the repo git acts on: `-C` dirs apply in turn from the cwd. `--git-dir` and
+    // `--work-tree` point it elsewhere, so such a command never counts as the docs repo.
+    let mut target = cwd.to_path_buf();
+    let mut redirected = false;
     let mut index = 1;
     while let Some(word) = words.get(index).filter(|word| word.starts_with('-')) {
-        index += if word == "-C" || word == "-c" { 2 } else { 1 };
+        match word.as_str() {
+            "-C" => {
+                target = resolve(&target, Path::new(words.get(index + 1)?));
+                index += 2;
+            }
+            "-c" | "--git-dir" | "--work-tree" => {
+                redirected |= word != "-c";
+                index += 2;
+            }
+            _ => {
+                redirected |= word.starts_with("--git-dir=") || word.starts_with("--work-tree=");
+                index += 1;
+            }
+        }
     }
     let sub = words.get(index)?.as_str();
     let args = &words[index + 1..];
-    let has = |list: &[&str], arg: &String| list.contains(&arg.as_str());
 
-    let refused = !READ_ONLY_GIT.contains(&sub)
+    if !redirected && target.starts_with(&policy.docs) {
+        return docs_git_refused(sub, args).then(|| match sub {
+            "push" => format!(
+                "git push is blocked: push the docs repo's current branch with `aiwf docs push {}`.",
+                policy.workspace.join(POLICY_FILE).display()
+            ),
+            _ => format!(
+                "git {sub} is blocked: in the docs repo the agent may only branch, stage and commit, besides \
+                 read-only git. Ask the engineer to run it."
+            ),
+        });
+    }
+    read_only_refused(sub, args)
+        .then(|| format!("git {sub} is blocked: the agent is read-only in this workspace. Ask the engineer to run it."))
+}
+
+/// Whether `git <sub> <args>` changes anything, in a repo the agent may only read.
+fn read_only_refused(sub: &str, args: &[String]) -> bool {
+    let has = |list: &[&str], arg: &String| list.contains(&arg.as_str());
+    !READ_ONLY_GIT.contains(&sub)
         || (sub == "branch" && branch_writes(args))
         || (sub == "remote" && args.first().is_some_and(|arg| !has(REMOTE_READ_ARGS, arg)))
-        || (sub == "config" && !args.iter().any(|arg| has(CONFIG_READ_FLAGS, arg)));
+        || (sub == "config" && !args.iter().any(|arg| has(CONFIG_READ_FLAGS, arg)))
+}
 
-    refused.then(|| format!("git {sub} is blocked: the agent is read-only in this workspace. Ask the engineer to run it."))
+/// Whether `git <sub> <args>` is refused in the docs repo. Staging, committing, switching and
+/// new branches are allowed; anything that discards work, rewrites a branch or talks to a remote
+/// is not.
+fn docs_git_refused(sub: &str, args: &[String]) -> bool {
+    match sub {
+        "switch" => args.iter().any(|arg| SWITCH_DISCARD_FLAGS.contains(&arg.split('=').next().unwrap_or(arg))),
+        "branch" => args.iter().any(|arg| BRANCH_WRITE_FLAGS.contains(&arg.as_str())),
+        _ if DOCS_GIT.contains(&sub) => false,
+        _ => read_only_refused(sub, args),
+    }
 }
 
 /// Whether `git branch <args>` could change a branch: a write flag, or a bare argument (a new

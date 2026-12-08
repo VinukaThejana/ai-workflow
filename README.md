@@ -62,7 +62,8 @@ Prefer to do it yourself? See [Manual setup](#manual-setup).
 4. **Review, commit and open one PR** in the docs repo: the PRD, spec and tickets for one change go together. A teammate reviews it, and merging approves it.
 
 Good to know:
-- **Bring your branch up to date before `/spec` and `/tickets`** (`git pull origin main`): they build only on approved documents, and the agent can't run git writes for you.
+- **Bring your branch up to date before `/spec` and `/tickets`** (`git pull origin main`): they build only on approved documents, and the agent can't pull for you.
+- **The agent can branch, commit and push the docs repo** when you approve each step, but never on `main` and never with force. You open the PR from the link the push prints. In the code repos it stays read-only.
 - **`!` runs a command in your own shell** from the Claude prompt. When a skill asks you to run `! aiwf sync`, type exactly that.
 - **The build shows the spec is wrong?** Don't let the code drift from it: run `/amend <KEY>` on a new docs branch, and link that PR from your code PR.
 - **Small change?** Each skill first sizes the work. A one-repo change of a day or less needs no documents: you build it from the ticket.
