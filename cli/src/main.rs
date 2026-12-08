@@ -2,7 +2,7 @@ use aiwf::config::{CONFIG_FILE, load_user_config, load_workflow_config, user_con
 use aiwf::release::{Version, install_command, latest_release, latest_release_cached};
 use aiwf::doctor::{Status, run_doctor};
 use aiwf::docs_push::push_docs;
-use aiwf::guard::{GuardPolicy, check_command};
+use aiwf::guard::{GuardPolicy, Verdict, judge};
 use aiwf::issues::Level;
 use aiwf::sync::{codegraph_indexer, sync_workspace};
 use aiwf::validate::validate_docs_repo;
@@ -82,7 +82,8 @@ The workspace it fills is the `workspace` in that repo's aiwf.yaml (or your pers
         #[arg(default_value = ".", value_name = "DOCS_REPO", help = DOCS_REPO_HELP)]
         docs: PathBuf,
     },
-    /// Claude Code PreToolUse hook: reads the hook JSON on stdin and exits 2 to block a command.
+    /// Claude Code PreToolUse hook: reads the hook JSON on stdin, exits 2 to block a command, and
+    /// approves the workflow's own commands so they run without a prompt.
     Guard {
         /// The workspace's `.aiwf/guard.json`.
         policy: PathBuf,
@@ -555,7 +556,9 @@ fn read_policy(path: &Path) -> Result<GuardPolicy, String> {
         .map_err(|error| format!("can't load policy {} ({error}). Run `aiwf sync`.", path.display()))
 }
 
-/// Exit 2 blocks the tool call and shows the reason to the agent. Fails closed on bad input or policy.
+/// Exit 2 blocks the tool call and shows the reason to the agent. An approval is printed as the
+/// hook's `allow` decision; Claude Code's deny and ask rules still apply over it. Otherwise it
+/// prints nothing and Claude Code decides. Fails closed on bad input or policy.
 fn guard(policy_path: &Path) -> ExitCode {
     let block = |reason: String| {
         eprintln!("{reason}");
@@ -581,8 +584,19 @@ fn guard(policy_path: &Path) -> ExitCode {
     };
 
     let cwd = input.cwd.unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
-    match check_command(&command, &cwd, &policy) {
-        Some(reason) => block(reason),
-        None => ExitCode::SUCCESS,
+    match judge(&command, &cwd, &policy) {
+        Verdict::Block(reason) => block(reason),
+        Verdict::Approve => {
+            let decision = serde_json::json!({
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "allow",
+                    "permissionDecisionReason": "aiwf workflow command",
+                }
+            });
+            println!("{decision}");
+            ExitCode::SUCCESS
+        }
+        Verdict::Defer => ExitCode::SUCCESS,
     }
 }

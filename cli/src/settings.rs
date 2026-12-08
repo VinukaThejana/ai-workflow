@@ -22,7 +22,9 @@ pub const POLICY_FILE: &str = ".aiwf/guard.json";
 ///   personal aiwf config;
 /// - network: only the Jira host, when Jira is enabled;
 /// - no unsandboxed fallback, and no bypass-permissions mode. The one exception is the exact
-///   `aiwf docs push <policy>` call ([`crate::docs_push`]), which needs the network and SSH keys.
+///   `aiwf docs push <policy>` call ([`crate::docs_push`]), which needs the network and SSH keys;
+/// - no prompts for sandboxed commands (`autoAllowBashIfSandboxed`): the sandbox is what keeps
+///   them in bounds.
 ///
 /// With `sandbox.enabled: false` in `aiwf.yaml` the block is `{ "enabled": false }`, and only
 /// the permission rules and the hook below remain.
@@ -31,7 +33,8 @@ pub const POLICY_FILE: &str = ".aiwf/guard.json";
 /// which the sandbox doesn't cover. Claude Code also adds Edit deny rules to the sandbox's write
 /// denials, so they're built from the same per-entry list: a rule over a whole repo would make
 /// its `.codegraph/` index read-only and break every CodeGraph query. The Bash guard hook is advisory: it explains common blocked
-/// commands early, but it's string parsing, not a boundary.
+/// commands early, but it's string parsing, not a boundary. It also approves the workflow's own
+/// commands, which matters most with the sandbox off, when nothing is auto-allowed.
 ///
 /// `guard_binary` is the absolute path of the `aiwf` binary the hook runs.
 pub fn workspace_settings(
@@ -172,6 +175,7 @@ fn sandbox(
         "enabled": true,
         "failIfUnavailable": true,
         "allowUnsandboxedCommands": false,
+        "autoAllowBashIfSandboxed": true,
         "excludedCommands": [docs_push],
         "filesystem": { "denyWrite": deny_write, "denyRead": deny_read },
         "network": { "allowedDomains": allowed_domains },

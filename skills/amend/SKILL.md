@@ -106,5 +106,5 @@ Read these first and follow them throughout:
     - the Jira steps.
 
     Then the next move:
-    - commit on this docs branch and push it (offer to do both; see Git in `documents.md`), then open a PR titled `Amend <KEY>: <what changed>`;
+    - you commit on this docs branch and push it (Git in `documents.md`); they open a PR titled `Amend <KEY>: <what changed>`;
     - link that PR from the code PR that needed it. The docs PR merges first, or together with the code PR, never after it.

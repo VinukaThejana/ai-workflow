@@ -473,6 +473,7 @@ fn the_sandbox_denies_writes_to_repos_except_the_index_and_reads_of_found_secret
     let path = |rel: &str| clone.join(rel).display().to_string();
 
     assert_eq!((sandbox["enabled"].as_bool(), sandbox["allowUnsandboxedCommands"].as_bool()), (Some(true), Some(false)));
+    assert_eq!(sandbox["autoAllowBashIfSandboxed"], true, "sandboxed commands run without a prompt");
     for entry in [".git", "README.md", "config"] {
         assert!(deny_write.contains(&path(entry)), "{entry} must be read-only: {deny_write:#?}");
     }
