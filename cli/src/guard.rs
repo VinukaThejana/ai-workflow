@@ -3,9 +3,13 @@
 //! message explaining why. In the docs repo the agent may branch, stage and commit; it pushes
 //! through `aiwf docs push` ([`crate::docs_push`]), never `git push`.
 //!
-//! It is string parsing, so it's easy to get around (`sh -c`, globs, variables, `cd x && …`). It
-//! is not the boundary. The boundary is Claude Code's sandbox, which `aiwf sync` configures in the
-//! workspace settings (see [`crate::settings`]) and the OS enforces.
+//! It also approves the workflow's own commands (the `aiwf` and `codegraph` reads, read-only git,
+//! the docs repo's branch/stage/commit/push), so the engineer isn't asked about each one. It
+//! approves only a command it fully understands; anything else gets Claude Code's normal prompt.
+//!
+//! It is string parsing, so its refusals are easy to get around (`sh -c`, globs, variables,
+//! `cd x && …`). It is not the boundary. The boundary is Claude Code's sandbox, which `aiwf sync`
+//! configures in the workspace settings (see [`crate::settings`]) and the OS enforces.
 
 use crate::paths::resolve;
 use crate::settings::POLICY_FILE;
@@ -62,6 +66,26 @@ static SEGMENT_SPLIT: LazyLock<Regex> =
 static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""[^"]*"|'[^']*'|\S+"#).expect("valid pattern"));
 static ASSIGNMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*=").expect("valid pattern"));
 
+/// The guard's answer for one Bash command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    /// Refused, with the reason shown to the agent.
+    Block(String),
+    /// A workflow command: it runs without a prompt.
+    Approve,
+    /// Neither: Claude Code's own permission rules decide.
+    Defer,
+}
+
+/// Judges `command` run from `cwd`: a refusal wins, then approval of a workflow command.
+pub fn judge(command: &str, cwd: &Path, policy: &GuardPolicy) -> Verdict {
+    match check_command(command, cwd, policy) {
+        Some(reason) => Verdict::Block(reason),
+        None if approves(command, cwd, policy) => Verdict::Approve,
+        None => Verdict::Defer,
+    }
+}
+
 /// Returns why `command` is refused, or `None` if it may run. `cwd` resolves relative paths.
 pub fn check_command(command: &str, cwd: &Path, policy: &GuardPolicy) -> Option<String> {
     let deny: Vec<GlobMatcher> = policy
@@ -81,37 +105,55 @@ pub fn check_command(command: &str, cwd: &Path, policy: &GuardPolicy) -> Option<
         })
 }
 
-fn check_git(words: &[String], cwd: &Path, policy: &GuardPolicy) -> Option<String> {
+/// One git command line, split into what the guard decides on.
+struct GitCall<'a> {
+    /// The folder git acts on: the cwd, then each `-C` in turn.
+    target: PathBuf,
+    /// Global options other than `-C`, such as `-c`, `--git-dir` or `--work-tree`.
+    options: Vec<&'a str>,
+    sub: &'a str,
+    args: &'a [String],
+}
+
+impl GitCall<'_> {
+    /// Whether git acts on the docs repo. `--git-dir` and `--work-tree` point it elsewhere, so
+    /// a command with either never counts.
+    fn in_docs(&self, policy: &GuardPolicy) -> bool {
+        let redirected = self.options.iter().any(|option| option.starts_with("--git-dir") || option.starts_with("--work-tree"));
+        !redirected && self.target.starts_with(&policy.docs)
+    }
+}
+
+/// Global git options whose value is the next word.
+const GIT_VALUE_OPTIONS: &[&str] = &["-c", "--git-dir", "--work-tree", "--namespace", "--config-env"];
+
+/// Parses `words` as a git command, or `None` if it isn't one.
+fn parse_git<'a>(words: &'a [String], cwd: &Path) -> Option<GitCall<'a>> {
     let program = words.first()?;
     if program != "git" && !program.ends_with("/git") {
         return None;
     }
 
-    // Find the repo git acts on: `-C` dirs apply in turn from the cwd. `--git-dir` and
-    // `--work-tree` point it elsewhere, so such a command never counts as the docs repo.
     let mut target = cwd.to_path_buf();
-    let mut redirected = false;
+    let mut options = Vec::new();
     let mut index = 1;
     while let Some(word) = words.get(index).filter(|word| word.starts_with('-')) {
-        match word.as_str() {
-            "-C" => {
-                target = resolve(&target, Path::new(words.get(index + 1)?));
-                index += 2;
-            }
-            "-c" | "--git-dir" | "--work-tree" => {
-                redirected |= word != "-c";
-                index += 2;
-            }
-            _ => {
-                redirected |= word.starts_with("--git-dir=") || word.starts_with("--work-tree=");
-                index += 1;
-            }
+        if word == "-C" {
+            target = resolve(&target, Path::new(words.get(index + 1)?));
+            index += 2;
+        } else {
+            options.push(word.as_str());
+            index += if GIT_VALUE_OPTIONS.contains(&word.as_str()) { 2 } else { 1 };
         }
     }
-    let sub = words.get(index)?.as_str();
-    let args = &words[index + 1..];
+    Some(GitCall { target, options, sub: words.get(index)?.as_str(), args: &words[index + 1..] })
+}
 
-    if !redirected && target.starts_with(&policy.docs) {
+fn check_git(words: &[String], cwd: &Path, policy: &GuardPolicy) -> Option<String> {
+    let call = parse_git(words, cwd)?;
+    let (sub, args) = (call.sub, call.args);
+
+    if call.in_docs(policy) {
         return docs_git_refused(sub, args).then(|| match sub {
             "push" => format!(
                 "git push is blocked: push the docs repo's current branch with `aiwf docs push {}`.",
@@ -183,6 +225,111 @@ fn check_mutation(words: &[String], cwd: &Path, policy: &GuardPolicy) -> Option<
         let repo_name = repo.file_name().and_then(|name| name.to_str()).unwrap_or_default();
         Some(format!("{program} would change {target}, inside the read-only repo {repo_name}."))
     })
+}
+
+/// aiwf subcommands that only read, or (sync) refresh the workspace.
+const AIWF_APPROVED: &[&str] = &["validate", "hash", "citations", "drift", "sync"];
+/// codegraph subcommands that only query the index.
+const CODEGRAPH_APPROVED: &[&str] = &["explore", "node", "callers", "impact"];
+/// git arguments that write a file or run another program, which an approved git call can't use.
+const GIT_RISKY_ARGS: &[&str] = &["--output", "-O", "--open-files-in-pager", "--ext-diff", "--textconv"];
+
+/// Whether `command` (already past [`check_command`]) is made only of workflow commands joined by
+/// `&&`, with nothing that could substitute, redirect or start another program.
+fn approves(command: &str, cwd: &Path, policy: &GuardPolicy) -> bool {
+    plain_segments(command).is_some_and(|segments| {
+        segments.iter().all(|segment| plain_words(segment).is_some_and(|words| approved(&words, cwd, policy)))
+    })
+}
+
+/// Whether one simple command is a workflow command.
+fn approved(words: &[String], cwd: &Path, policy: &GuardPolicy) -> bool {
+    let Some((program, args)) = words.split_first() else { return false };
+    let sub = args.first().map(String::as_str);
+    match program.as_str() {
+        "aiwf" => match sub {
+            Some(sub) if AIWF_APPROVED.contains(&sub) => true,
+            // Jira writes are seen by the client: only reads are approved.
+            Some("jira") => first_operand(&args[1..], &["--docs"]) == Some("show"),
+            Some("docs") => args[1..] == ["push".to_owned(), policy.workspace.join(POLICY_FILE).display().to_string()],
+            _ => false,
+        },
+        "codegraph" => sub.is_some_and(|sub| CODEGRAPH_APPROVED.contains(&sub)),
+        // check_command already refused every git write but the docs repo's own.
+        "git" => parse_git(words, cwd).is_some_and(|call| {
+            call.options.is_empty()
+                && !call.args.iter().any(|arg| GIT_RISKY_ARGS.iter().any(|risky| arg.starts_with(risky)))
+        }),
+        _ => false,
+    }
+}
+
+/// The first argument that isn't a flag, skipping the values of `value_flags`.
+fn first_operand<'a>(args: &'a [String], value_flags: &[&str]) -> Option<&'a str> {
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        if value_flags.contains(&arg.as_str()) {
+            args.next();
+        } else if !arg.starts_with('-') {
+            return Some(arg);
+        }
+    }
+    None
+}
+
+/// Splits `command` at `&&`, or `None` if, outside quotes, it holds anything else a shell acts
+/// on: `;`, `|`, `&`, redirects, subshells, substitutions, escapes, a newline or an open quote.
+/// Inside double quotes `$`, backticks and `\` still act, so they count too.
+fn plain_segments(command: &str) -> Option<Vec<&str>> {
+    let mut segments = Vec::new();
+    let (mut start, mut quote) = (0, None);
+    let mut chars = command.char_indices().peekable();
+    while let Some((index, char)) = chars.next() {
+        match (quote, char) {
+            (Some(open), _) if char == open => quote = None,
+            (Some('"'), '$' | '`' | '\\') => return None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(char),
+            (None, '&') if chars.peek().is_some_and(|(_, next)| *next == '&') => {
+                chars.next();
+                segments.push(&command[start..index]);
+                start = index + 2;
+            }
+            (None, '$' | '`' | '\\' | '>' | '<' | '(' | ')' | '|' | ';' | '&' | '\n') => return None,
+            (None, _) => {}
+        }
+    }
+    segments.push(&command[start..]);
+    quote.is_none().then_some(segments)
+}
+
+/// The words of one simple command as the shell sees them: quotes removed and quoted and
+/// unquoted parts joined (`--format="%h %s"` is one word). Only for text [`plain_segments`]
+/// accepted, where quotes are balanced and nothing expands. `None` if it's empty or starts with
+/// a `VAR=value` assignment.
+fn plain_words(segment: &str) -> Option<Vec<String>> {
+    let (mut words, mut word, mut in_word, mut quote) = (Vec::new(), String::new(), false, None);
+    for char in segment.chars() {
+        match (quote, char) {
+            (Some(open), _) if char == open => quote = None,
+            (Some(_), _) => word.push(char),
+            (None, '"' | '\'') => (quote, in_word) = (Some(char), true),
+            (None, _) if char.is_whitespace() => {
+                if std::mem::take(&mut in_word) {
+                    words.push(std::mem::take(&mut word));
+                }
+            }
+            (None, _) => {
+                word.push(char);
+                in_word = true;
+            }
+        }
+    }
+    if in_word {
+        words.push(word);
+    }
+    let assignment = words.first().is_some_and(|word| ASSIGNMENT.is_match(word));
+    (!words.is_empty() && !assignment).then_some(words)
 }
 
 /// Splits one simple command into words, dropping quotes and leading `VAR=value` assignments.

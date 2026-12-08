@@ -2,6 +2,11 @@
 
 Each release is a `vX.Y.Z` tag. `aiwf update` installs the newest one; then run `aiwf sync` in each docs repo, so its workspace gets the new skills. A **Breaking** entry says exactly what to change in a docs repo; raise its `aiwf:` line in the same PR.
 
+## Unreleased
+
+Changed:
+- The agent's routine commands no longer ask for approval: `aiwf guard` approves the `aiwf` and CodeGraph reads, read-only git, the docs repo's branch, stage and commit, and `aiwf docs push`, with the sandbox on or off. A command is approved only when every part is one of these, with nothing piped, redirected or substituted; anything else, and every Jira write, still asks. With the sandbox on, sandboxed commands also run without a prompt (`autoAllowBashIfSandboxed`). The skills now branch, commit and push the docs repo without asking first. Run `aiwf sync` after updating.
+
 ## 0.4.0 (2026-12-08)
 
 Added:

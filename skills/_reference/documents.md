@@ -120,9 +120,9 @@ When `/prd` or `/bug-spec` starts in a session that already ran `/ask`, that con
 
 In the code repos, git is read-only (`log`, `show`, `diff`, `grep`, `status`). To read a branch other than the base, follow `branches.md`.
 
-In the docs repo you may also branch, stage, commit and push, each only after the engineer agrees:
-- **Branch:** `git -C "{{docs}}" switch -c <KEY>-<slug>` from an up-to-date `{{base_branch}}`. Never commit on `{{base_branch}}`.
-- **Commit:** `git -C "{{docs}}" add <paths>` and `git -C "{{docs}}" commit -m "<message>"`. Stage only the files this change wrote.
+In the docs repo you also branch, stage, commit and push, yourself: these run without asking the engineer. Tell them the branch and what each commit holds.
+- **Branch:** before writing, `git -C "{{docs}}" switch -c <KEY>-<slug>` from an up-to-date `{{base_branch}}`. If the engineer is already on a branch for this change, stay on it. Never commit on `{{base_branch}}`.
+- **Commit:** once the documents pass `aiwf validate`, `git -C "{{docs}}" add <paths>` and `git -C "{{docs}}" commit -m "<message>"`. Stage only the files this change wrote.
 - **Push:** run exactly `aiwf docs push {{workspace}}/.aiwf/guard.json`, alone, with nothing chained to it. It's the only call the sandbox lets reach GitHub. It pushes the current branch, refuses `{{base_branch}}`, and never forces. `git push` is refused.
 - **Not yours:** pull, fetch, merge, rebase, reset, and anything that discards work. Opening the PR is the engineer's, from the link the push prints.
 
@@ -130,5 +130,5 @@ In the docs repo you may also branch, stage, commit and push, each only after th
 
 Tell the engineer:
 - set `status: approved` only when the rules above hold;
-- commit on a branch and push it (you can do both, when they agree), then open one PR for the change (PRD amendment, spec and tickets together, unless it's PRD first);
+- the branch you committed and pushed; they open one PR for the change (PRD amendment, spec and tickets together, unless it's PRD first) from the link the push printed;
 - the PR merges after review by someone other than the author.

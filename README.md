@@ -63,7 +63,7 @@ Prefer to do it yourself? See [Manual setup](#manual-setup).
 
 Good to know:
 - **Bring your branch up to date before `/spec` and `/tickets`** (`git pull origin main`): they build only on approved documents, and the agent can't pull for you.
-- **The agent can branch, commit and push the docs repo** when you approve each step, but never on `main` and never with force. You open the PR from the link the push prints. In the code repos it stays read-only.
+- **The agent branches, commits and pushes the docs repo itself**, without asking, but never on `main` and never with force. You open the PR from the link the push prints. In the code repos it stays read-only. Its other routine commands (the `aiwf` and CodeGraph reads, read-only git) don't ask either; Jira writes and anything unusual still do.
 - **`!` runs a command in your own shell** from the Claude prompt. When a skill asks you to run `! aiwf sync`, type exactly that.
 - **The build shows the spec is wrong?** Don't let the code drift from it: run `/amend <KEY>` on a new docs branch, and link that PR from your code PR.
 - **Small change?** Each skill first sizes the work. A one-repo change of a day or less needs no documents: you build it from the ticket.

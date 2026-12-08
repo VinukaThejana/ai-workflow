@@ -1,4 +1,4 @@
-use aiwf::guard::{GuardPolicy, check_command};
+use aiwf::guard::{GuardPolicy, Verdict, check_command, judge};
 use std::path::{Path, PathBuf};
 
 const WS: &str = "/ws/acme";
@@ -104,4 +104,58 @@ fn the_docs_repo_refuses_pushes_discarded_work_and_redirected_git() {
         let refused = check(command, cwd).unwrap_or_else(|| panic!("should block: {command}"));
         assert!(refused.contains(reason), "{command}: {refused}");
     }
+}
+
+fn verdict(command: &str, cwd: &str) -> Verdict {
+    judge(command, Path::new(cwd), &policy())
+}
+
+#[test]
+fn approves_the_workflows_own_commands() {
+    for (command, cwd) in [
+        (r#"aiwf hash --docs "/docs" spec AC-12"#, WS),
+        ("aiwf validate /docs", WS),
+        (r#"aiwf citations --docs "/docs" "/docs/ARCHITECTURE.md""#, WS),
+        (r#"aiwf jira --docs "/docs" show AC-12"#, WS),
+        ("aiwf docs push /ws/acme/.aiwf/guard.json", WS),
+        (r#"codegraph explore -p acme-api "driver earnings""#, WS),
+        ("git -C acme-api show origin/uat:src/orders.ts", WS),
+        (r#"git log -1 --format="%h %cs %s" origin/uat"#, WS),
+        (r#"git -C "/docs" switch -c AC-12-evening-boost"#, WS),
+        (r#"git -C "/docs" add specs/AC-12 && git -C "/docs" commit -m "Spec AC-12 (lite); it's ready""#, WS),
+    ] {
+        assert_eq!(verdict(command, cwd), Verdict::Approve, "should approve: {command}");
+    }
+}
+
+#[test]
+fn leaves_everything_else_to_the_permission_prompt() {
+    for command in [
+        // Jira writes are seen by the client.
+        "aiwf jira --docs /docs comment AC-12 --file note.md",
+        "aiwf docs push /tmp/other-policy.json",
+        "codegraph init",
+        "cat README.md",
+        // Ways to run or write something else from an approved-looking command.
+        "git -c core.pager=sh log",
+        "GIT_EXTERNAL_DIFF=sh git diff",
+        "git log --output=/tmp/x",
+        "git grep -Ovim TODO",
+        "git log --out\"put=/tmp/x\"",
+        "git log > /tmp/x",
+        "git log | head",
+        "git log; git status",
+        "git show $(whoami)",
+        r#"git -C /docs commit -m "$(rm -rf ~)""#,
+        "git log & git status",
+        r#"git log "unterminated"#,
+    ] {
+        assert_eq!(verdict(command, WS), Verdict::Defer, "should defer: {command}");
+    }
+}
+
+#[test]
+fn a_refusal_wins_over_approval() {
+    assert!(matches!(verdict("git -C /docs push origin AC-12", WS), Verdict::Block(_)));
+    assert!(matches!(verdict("git -C acme-api commit -m x", WS), Verdict::Block(_)));
 }
