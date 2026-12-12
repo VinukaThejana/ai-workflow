@@ -35,7 +35,7 @@ Prefer to do it yourself? See [Manual setup](#manual-setup).
                  → you start Claude Code here
 ```
 
-- **The docs repo** is where the documents live. You create branches, commit and open PRs **here**, like any repo. A document counts as approved once it's merged.
+- **The docs repo** is where the documents live. The agent branches, commits, pushes and opens PRs **here** for you; a document counts as approved once a teammate reviews and merges it.
 - **The workspace** is for the agent. It reads the code there, but it writes only into the docs repo. Never work in it yourself; `aiwf sync` refreshes it.
 - **The skills** (`/ask`, `/prd`, `/spec`, `/bug-spec`, `/tickets`, `/amend`) are commands you type in Claude Code. They exist only in the workspace.
 
@@ -53,7 +53,7 @@ Prefer to do it yourself? See [Manual setup](#manual-setup).
    | split an approved spec into work | `/tickets AC-12` | one ticket per repo, plus a QA ticket, and a ready-for-review PR |
    | change an approved spec because the build showed it must differ | `/amend AC-12 the boost needs a cap field because…` | the spec change as a Decision, carried into every affected ticket, and an amendment PR |
 
-   Each skill asks you questions in rounds, each with a recommended answer; reply "yes" to accept it. It ends with a fresh-eyes review and opens/updates the docs PR for you. No Jira ticket yet? It uses a `DRAFT-1`-style key.
+   Each skill asks you questions in rounds, each with a recommended answer; reply "yes" to accept it. It ends with a fresh-eyes review and opens/updates the docs PR for you. No Jira ticket yet? It uses a `DRAFT-1`-style key. You can also ask the agent in plain chat to *"address the PR review comments"*, *"update from main"* / *"merge with `<teammate>`'s branch"*, *"switch to `<other feature>`"*, or *"add/create repo `<owner>/<repo>`"*.
 3. **Review and merge:** a teammate reviews the PR that the agent opened, and merging approves it.
 
 Good to know:
@@ -81,7 +81,7 @@ aiwf init       # set up a new project's docs repo; run it again after an update
 **What you need:**
 - a C compiler and git: on macOS, `xcode-select --install`; on Linux, your distro's `build-essential` or `base-devel`, and `git`;
 - an SSH key on your GitHub account (`ssh -T git@github.com` greets you by name), with access to `VinukaThejana/ai-workflow` and your project's repos;
-- [Rust](https://rustup.rs), [Claude Code](https://code.claude.com/docs/en/setup) and [CodeGraph](https://github.com/colbymchenry/codegraph) (then run `codegraph telemetry off`);
+- [Rust](https://rustup.rs), [Claude Code](https://code.claude.com/docs/en/setup), [CodeGraph](https://github.com/colbymchenry/codegraph) (then run `codegraph telemetry off`) and [GitHub CLI (`gh`)](https://cli.github.com) (then run `gh auth login`, so the agent can open/read docs PRs and create repos when you approve it);
 - on Linux, for a project with the sandbox on: `bubblewrap` and `socat`.
 
 **Install aiwf** (Rust 1.88 or newer), replacing `vX.Y.Z` with the newest tag on GitHub:
