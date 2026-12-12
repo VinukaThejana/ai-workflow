@@ -44,6 +44,7 @@ pub fn run_doctor(docs: Option<&Path>, user_config_path: &Path) -> Vec<Check> {
             Status::Warn,
             "CodeGraph isn't installed: sync will skip indexing and the agent falls back to grep.",
         ),
+        check_gh(),
     ];
     // Sandbox tools matter only to a project with the sandbox on, so `check_project` checks them
     // there (as failures). Without a project, a missing one is just a warning.
@@ -300,6 +301,23 @@ pub fn telemetry_enabled(status_output: &str) -> Option<bool> {
         Some(false)
     } else {
         None
+    }
+}
+
+/// `gh` (GitHub CLI) lets the agent open, update and read docs PRs automatically. Missing or
+/// logged-out `gh` is only a warning: pushing still works and prints GitHub's create-PR link.
+fn check_gh() -> Check {
+    match Command::new("gh").args(["auth", "status"]).env("GH_PROMPT_DISABLED", "1").output() {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Check::new(
+            Status::Warn,
+            "gh (GitHub CLI) isn't installed: the agent can push docs branches, but can't open or read docs PRs automatically.",
+        ),
+        Err(error) => Check::new(Status::Warn, format!("can't run gh ({error})")),
+        Ok(output) if output.status.success() => Check::new(Status::Ok, "gh: signed in to GitHub (docs PRs enabled)"),
+        Ok(_) => Check::new(
+            Status::Warn,
+            "gh isn't logged in: run `gh auth login` so the agent can open and read docs PRs automatically.",
+        ),
     }
 }
 

@@ -45,6 +45,7 @@ pub fn render_workspace_doc(config: &WorkflowConfig, workspace: &Path, docs: &Pa
     TEMPLATE
         .replace("{{project}}", &config.project)
         .replace("{{docs}}", &docs.display().to_string())
+        .replace("{{workspace}}", &workspace.display().to_string())
         .replace("{{synced_at}}", &state.synced_at)
         .replace("{{read_only_note}}", match config.sandbox.enabled {
             true => "The workspace sandbox makes them read-only to you, and blocks git writes and the network.",

@@ -71,10 +71,14 @@ Read these first and follow them throughout:
 6. **Validate.** Run `aiwf validate "{{docs}}"`.
    - *Done when* it reports 0 errors. Explain any warning in the hand-off.
 
-7. **Hand off.** Tell the engineer:
+7. **Commit, push and open/update the PR** following `documents.md` (**Git and PRs**):
+   - Stage only the ticket files (and any superseded deletions) on the spec's branch and commit.
+   - Write `{{workspace}}/.aiwf/pr.md` (`draft: false`) summarizing the PRD/spec Decisions, hard-rule overrides, contract changes per layer, ticket split, and any `aiwf validate` warnings or drift notes.
+   - Run `aiwf docs pr {{workspace}}/.aiwf/guard.json` so the PR is created (or updated and marked ready for review) automatically.
+
+8. **Hand off.** Tell the engineer:
    - the ticket table, with numbers, titles, repos and dependencies;
    - for an update, which tickets changed, were added, or were superseded;
    - any drift notes;
+   - the branch, commit and **PR link** (ready for review);
    - the Jira steps, per `jira.md`.
-
-   Then the next move: commit on the branch with the spec, and open the PR (`documents.md` § Next moves).

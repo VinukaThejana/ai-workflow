@@ -74,14 +74,23 @@ fn a_repo_name_prefix_is_not_the_repo() {
 }
 
 #[test]
-fn the_docs_repo_allows_branching_staging_and_committing() {
+fn the_docs_repo_allows_branching_staging_committing_merging_stashing_and_safe_branch_delete() {
     for (command, cwd) in [
         ("git switch -c AC-12-evening-boost", "/docs"),
+        ("git -C /docs switch -c AC-12-evening-boost --no-track origin/main", WS),
         ("git -C /docs switch AC-12-evening-boost", WS),
         ("git branch AC-13-refunds", "/docs/specs"),
+        ("git branch -d AC-10-old", "/docs"),
+        ("git branch --delete AC-10-old", "/docs"),
         ("git add specs/AC-12-evening-boost", "/docs"),
         ("git -C ../docs commit -m 'Spec AC-12'", "/"),
         ("git -c core.quotePath=false commit -m x", "/docs"),
+        ("git -C /docs merge --no-edit origin/main", WS),
+        ("git -C /docs merge --abort", WS),
+        ("git -C /docs stash", WS),
+        ("git -C /docs stash push -u -m 'wip: AC-12'", WS),
+        ("git -C /docs stash pop", WS),
+        ("git -C /docs stash list", WS),
     ] {
         assert_eq!(check(command, cwd), None, "should allow: {command} in {cwd}");
     }
@@ -91,13 +100,22 @@ fn the_docs_repo_allows_branching_staging_and_committing() {
 fn the_docs_repo_refuses_pushes_discarded_work_and_redirected_git() {
     for (command, cwd, reason) in [
         ("git push origin AC-12", "/docs", "aiwf docs push /ws/acme/.aiwf/guard.json"),
+        ("git fetch origin", "/docs", "aiwf docs fetch /ws/acme/.aiwf/guard.json"),
+        ("git pull", "/docs", "aiwf docs pull /ws/acme/.aiwf/guard.json"),
         ("git switch -C main", "/docs", "git switch is blocked"),
+        ("git switch -Cf main", "/docs", "git switch is blocked"),
         ("git switch --discard-changes main", "/docs", "git switch is blocked"),
         ("git branch -D AC-12", "/docs", "git branch is blocked"),
+        ("git branch -df AC-12", "/docs", "git branch is blocked"),
+        ("git branch --delete --force AC-12", "/docs", "git branch is blocked"),
+        ("git stash drop", "/docs", "git stash is blocked"),
+        ("git stash clear", "/docs", "git stash is blocked"),
         ("git reset HEAD~1", "/docs", "git reset is blocked"),
-        ("git pull", "/docs", "git pull is blocked"),
         // The same commands aimed at a code repo stay read-only.
         ("git -C /ws/acme/acme-api commit -m x", "/docs", "read-only in this workspace"),
+        ("git -C /ws/acme/acme-api merge origin/main", "/docs", "read-only in this workspace"),
+        ("git -C /ws/acme/acme-api stash", "/docs", "read-only in this workspace"),
+        ("git -C /ws/acme/acme-api branch -d old", "/docs", "read-only in this workspace"),
         ("git --git-dir=/ws/acme/acme-api/.git commit -m x", "/docs", "read-only in this workspace"),
         ("git --work-tree /ws/acme/acme-api add .", "/docs", "read-only in this workspace"),
     ] {
@@ -117,11 +135,19 @@ fn approves_the_workflows_own_commands() {
         ("aiwf validate /docs", WS),
         (r#"aiwf citations --docs "/docs" "/docs/ARCHITECTURE.md""#, WS),
         (r#"aiwf jira --docs "/docs" show AC-12"#, WS),
+        ("aiwf docs sync /ws/acme/.aiwf/guard.json", WS),
+        ("aiwf docs fetch /ws/acme/.aiwf/guard.json", WS),
+        ("aiwf docs pull /ws/acme/.aiwf/guard.json", WS),
         ("aiwf docs push /ws/acme/.aiwf/guard.json", WS),
+        ("aiwf docs pr /ws/acme/.aiwf/guard.json", WS),
+        ("aiwf docs pr-view /ws/acme/.aiwf/guard.json", WS),
         (r#"codegraph explore -p acme-api "driver earnings""#, WS),
         ("git -C acme-api show origin/uat:src/orders.ts", WS),
         (r#"git log -1 --format="%h %cs %s" origin/uat"#, WS),
-        (r#"git -C "/docs" switch -c AC-12-evening-boost"#, WS),
+        (r#"git -C "/docs" switch -c AC-12-evening-boost --no-track origin/main"#, WS),
+        (r#"git -C "/docs" merge --no-edit origin/main"#, WS),
+        (r#"git -C "/docs" stash push -u -m "wip: AC-12""#, WS),
+        (r#"git -C "/docs" branch -d AC-10-old"#, WS),
         (r#"git -C "/docs" add specs/AC-12 && git -C "/docs" commit -m "Spec AC-12 (lite); it's ready""#, WS),
     ] {
         assert_eq!(verdict(command, cwd), Verdict::Approve, "should approve: {command}");
@@ -134,6 +160,11 @@ fn leaves_everything_else_to_the_permission_prompt() {
         // Jira writes are seen by the client.
         "aiwf jira --docs /docs comment AC-12 --file note.md",
         "aiwf docs push /tmp/other-policy.json",
+        "aiwf docs pr /tmp/other-policy.json",
+        "aiwf docs unknown /ws/acme/.aiwf/guard.json",
+        // Adding or creating a repo always prompts the engineer to confirm the exact repo.
+        "aiwf repo add --docs /docs Edine-Services/ting-payments --language typescript",
+        "aiwf repo create --docs /docs Edine-Services/ting-payments --language typescript",
         "codegraph init",
         "cat README.md",
         // Ways to run or write something else from an approved-looking command.

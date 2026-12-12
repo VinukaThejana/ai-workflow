@@ -18,11 +18,13 @@ pub const POLICY_FILE: &str = ".aiwf/guard.json";
 /// - writes: the workspace and docs repo only, and within them nothing in a code repo except its
 ///   `.codegraph/` index, and nothing sync owns (state, policy, settings, skills, `aiwf.yaml`),
 ///   nor the docs repo's `.git/config` and `.git/hooks`, which the unsandboxed push trusts;
-/// - reads: not the secret files found in the clones, nor `~/.ssh`, `~/.aws`, `~/.gnupg` or the
-///   personal aiwf config;
+/// - reads: not the secret files found in the clones, nor `~/.ssh`, `~/.aws`, `~/.gnupg`,
+///   `~/.config/gh` or the personal aiwf config;
 /// - network: only the Jira host, when Jira is enabled;
-/// - no unsandboxed fallback, and no bypass-permissions mode. The one exception is the exact
-///   `aiwf docs push <policy>` call ([`crate::docs_push`]), which needs the network and SSH keys;
+/// - no unsandboxed fallback, and no bypass-permissions mode. The exceptions are the exact
+///   `aiwf docs <sync|fetch|pull|push|pr|pr-view> <policy>` calls ([`crate::docs`]) and
+///   `aiwf repo <add|create> --docs <docs>` ([`crate::repo`], never auto-approved, so Claude Code
+///   always asks the engineer to confirm the exact repo before running);
 /// - no prompts for sandboxed commands (`autoAllowBashIfSandboxed`): the sandbox is what keeps
 ///   them in bounds.
 ///
@@ -68,7 +70,7 @@ pub fn workspace_settings(
         workspace.join(".claude/**"),
         workspace.join("CLAUDE.md"),
         docs.join(CONFIG_FILE),
-        // `aiwf docs push` runs git here outside the sandbox: the agent mustn't set its remote,
+        // `aiwf docs` runs git/gh here outside the sandbox: the agent mustn't set its remote,
         // SSH command or hooks.
         docs.join(".git/config"),
         docs.join(".git/hooks/**"),
@@ -89,7 +91,12 @@ pub fn workspace_settings(
         .collect();
 
     let sandbox = match config.sandbox.enabled {
-        true => sandbox(config, workspace, &policy.code_repos, &locked, &protected, &docs_push_command(workspace)),
+        true => {
+            let mut excluded = docs_excluded_commands(workspace);
+            excluded.push(repo_add_command(&docs));
+            excluded.push(repo_create_command(&docs));
+            sandbox(config, workspace, &policy.code_repos, &locked, &protected, &excluded)
+        }
         false => json!({ "enabled": false }),
     };
 
@@ -116,7 +123,7 @@ pub fn workspace_settings(
 const WRITABLE_IN_REPO: &[&str] = &[".codegraph"];
 
 /// Home paths no sandboxed command may read.
-const PRIVATE_HOME_PATHS: &[&str] = &["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/aiwf"];
+const PRIVATE_HOME_PATHS: &[&str] = &["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/aiwf", "~/.config/gh"];
 
 /// A top-level entry of a code repo that nothing in the workspace may write.
 struct LockedEntry {
@@ -142,10 +149,34 @@ fn locked_repo_entries(code_repos: &[PathBuf]) -> Vec<LockedEntry> {
     locked
 }
 
-/// The exact command the agent runs to push the docs repo. It's an exact match, so only this
-/// policy file, which the agent can't write, takes the call out of the sandbox.
+/// The `aiwf docs` subcommands allowed outside the sandbox and auto-approved by the guard when
+/// given the exact policy path.
+pub const DOCS_SUBCOMMANDS: &[&str] = &["sync", "fetch", "pull", "push", "pr", "pr-view"];
+
+/// The exact command the agent runs to push the docs repo.
 pub fn docs_push_command(workspace: &Path) -> String {
     format!("aiwf docs push {}", workspace.join(POLICY_FILE).display())
+}
+
+/// Every exact `aiwf docs` command listed in `sandbox.excludedCommands`. Each one takes only the
+/// write-locked policy file path, so nothing the agent writes can steer its target repo or remote.
+pub fn docs_excluded_commands(workspace: &Path) -> Vec<String> {
+    let policy = workspace.join(POLICY_FILE);
+    DOCS_SUBCOMMANDS.iter().map(|sub| format!("aiwf docs {sub} {}", policy.display())).collect()
+}
+
+/// The `aiwf repo add` prefix listed in `sandbox.excludedCommands` so the agent can propose adding
+/// a missing repo to `aiwf.yaml` and syncing it in one step. Unlike `aiwf docs`, the guard never
+/// auto-approves this command, so Claude Code always asks the engineer to approve the exact URL.
+pub fn repo_add_command(docs: &Path) -> String {
+    format!("aiwf repo add --docs {}", docs.display())
+}
+
+/// The `aiwf repo create` prefix listed in `sandbox.excludedCommands` so the agent can propose
+/// creating a new GitHub repo (private by default) via `gh`, adding it to `aiwf.yaml`, and syncing
+/// it in one step. Never auto-approved by the guard, so Claude Code always prompts the engineer.
+pub fn repo_create_command(docs: &Path) -> String {
+    format!("aiwf repo create --docs {}", docs.display())
 }
 
 /// The `sandbox` block. Write denials are the locked repo entries plus the files sync owns, and
@@ -157,7 +188,7 @@ fn sandbox(
     code_repos: &[PathBuf],
     locked: &[LockedEntry],
     protected: &[PathBuf],
-    docs_push: &str,
+    excluded: &[String],
 ) -> Value {
     let mut deny_write: Vec<String> = locked.iter().map(|entry| entry.path.display().to_string()).collect();
     deny_write.extend(protected.iter().map(|path| path.display().to_string().trim_end_matches("/**").to_owned()));
@@ -176,7 +207,7 @@ fn sandbox(
         "failIfUnavailable": true,
         "allowUnsandboxedCommands": false,
         "autoAllowBashIfSandboxed": true,
-        "excludedCommands": [docs_push],
+        "excludedCommands": excluded,
         "filesystem": { "denyWrite": deny_write, "denyRead": deny_read },
         "network": { "allowedDomains": allowed_domains },
     })

@@ -2,7 +2,7 @@ use aiwf::config::load_workflow_config;
 use aiwf::doctor::{Status, run_doctor};
 use aiwf::drift::{Drift, find_spec, spec_drift};
 use aiwf::schema::{UserConfig, WorkflowConfig};
-use aiwf::settings::{docs_push_command, workspace_settings};
+use aiwf::settings::{docs_excluded_commands, docs_push_command, repo_add_command, repo_create_command, workspace_settings};
 use aiwf::sync::{Change, IndexMode, STATE_FILE, WorkspaceState, sync_workspace};
 use aiwf::workspace_doc::WORKSPACE_DOC;
 use std::cell::RefCell;
@@ -493,10 +493,14 @@ fn the_sandbox_denies_writes_to_repos_except_the_index_and_reads_of_found_secret
     for entry in [".git/config", ".git/hooks"] {
         assert!(deny_write.contains(&docs.join(entry).display().to_string()), "{entry}: {deny_write:#?}");
     }
-    assert_eq!(sandbox["excludedCommands"], serde_json::json!([docs_push_command(&workspace)]));
+    let mut expected_excluded = docs_excluded_commands(&workspace);
+    expected_excluded.push(repo_add_command(&docs));
+    expected_excluded.push(repo_create_command(&docs));
+    assert_eq!(sandbox["excludedCommands"], serde_json::json!(expected_excluded));
     assert_eq!(docs_push_command(&workspace), format!("aiwf docs push {}/.aiwf/guard.json", workspace.display()));
     assert!(deny_read.contains(&path("config/.env.local")), "{deny_read:#?}");
     assert!(deny_read.contains(&"~/.ssh".to_owned()));
+    assert!(deny_read.contains(&"~/.config/gh".to_owned()));
     assert_eq!(settings["permissions"]["disableBypassPermissionsMode"], "disable");
 }
 

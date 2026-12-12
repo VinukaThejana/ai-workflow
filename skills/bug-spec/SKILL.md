@@ -65,13 +65,17 @@ Read these first and follow them throughout:
    - Then run the **fresh review** as `fresh-review.md` says, with `review.md` from this skill folder.
    - *Done when* a review is clean, or the three-round cap is reached.
 
-9. **Validate** with `aiwf validate "{{docs}}"`, reaching 0 errors. Then update Jira following `jira.md`'s status rules.
+9. **Validate, commit, push and update the PR.**
+   - Run `aiwf validate "{{docs}}"`, reaching 0 errors.
+   - When Open questions is empty and the engineer agrees, set `status: approved` on the bug spec (and on the PRD amendment, if one was added) and re-validate.
+   - Commit on the bug branch (created during preflight from fresh `origin/{{base_branch}}`), write `{{workspace}}/.aiwf/pr.md` (`draft: true` until `/tickets` finishes), and run `aiwf docs pr {{workspace}}/.aiwf/guard.json`.
+   - Update Jira following `jira.md`'s status rules.
 
 10. **Hand off.** Tell the engineer:
     - the root cause, in one sentence with its location;
-    - which files changed;
+    - which files changed, plus the branch, commit and **PR link**;
     - any PRD amendment;
     - the open questions;
     - the Jira steps.
 
-    Then the next move: when Open questions is empty, set `status: approved` on the bug spec (and on the PRD amendment, if one was added), then run `/tickets <KEY>` on the same branch.
+    Then the next move: run `/tickets <KEY>` on the same branch (the PR updates in place and becomes ready for review once tickets pass validation).

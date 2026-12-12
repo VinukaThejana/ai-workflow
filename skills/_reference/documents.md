@@ -34,9 +34,19 @@ Code that departs from its spec's contract waits for the amendment: the code PR 
 
 ## Before you start: preflight
 
-1. **The docs repo must be a git repo with a `{{base_branch}}` branch.** Check with `git -C "{{docs}}" rev-parse --verify {{base_branch}}`. If that fails, stop and ask the engineer to make the first commit there.
-2. **Ask the engineer to bring their branch up to date with `{{base_branch}}`** (pull or rebase). Other people's merged PRD amendments may be missing otherwise. You can't pull: the sandbox has no network.
-3. **Freshness:** run `/workspace-sync` at the start of every session, before you read any code. PRDs describe current behaviour and specs pin the commits you read, so both need the latest base branches.
+The engineer should stay focused on product and technical decisions — **you own the docs repo's git and PR plumbing.** Never ask the engineer to pull `{{base_branch}}`, switch branches, merge `{{base_branch}}`, run `! aiwf sync`, or open a docs PR manually unless an org-level sandbox policy blocks the command.
+
+1. **Sync workspace and fetch docs:** run `/workspace-sync` at the start of every session (which runs `aiwf docs sync {{workspace}}/.aiwf/guard.json` — refreshing every code clone AND fetching the docs repo's remote branches, fast-forwarding local `{{base_branch}}`, and printing the docs repo's status). If you already synced earlier in this session and only need fresh docs state, run `aiwf docs fetch {{workspace}}/.aiwf/guard.json`.
+2. **Verify the docs repo has a `{{base_branch}}` branch.** If `aiwf docs fetch` reports no git repo or missing `{{base_branch}}`, stop and ask the engineer to make the first commit there.
+3. **Prepare the right docs branch automatically** from the status report:
+   - **Starting new work** (new feature, bug fix, amendment, or architecture map fix):
+     - If the working tree has uncommitted changes for *another* task, stash them safely first (`git -C "{{docs}}" stash push -u -m "wip: <current-branch>"`) and tell the engineer you stashed them so they can resume later.
+     - If currently on an already-merged branch (`already merged into origin/{{base_branch}}`), switch off it and clean it up safely with `git -C "{{docs}}" branch -d <old-branch>`.
+     - Create the new branch straight from fresh `origin/{{base_branch}}`: `git -C "{{docs}}" switch -c <KEY>-<slug> --no-track origin/{{base_branch}}`. (If the key isn't known until step 2, create the branch as soon as you have it, before writing any files.)
+   - **Continuing existing work** (`/spec` or `/tickets` after `/prd`, resuming a multi-day draft, or addressing PR review comments):
+     - Stay on that change's branch if already there; otherwise stash any unrelated WIP and switch to it (`git -C "{{docs}}" switch <branch>` — works for both local branches and remote `origin/<branch>`).
+     - If the branch is behind `origin/<branch>` (e.g., a teammate pushed or clicked "Apply suggestion" on GitHub), run `aiwf docs pull {{workspace}}/.aiwf/guard.json`. If diverged, merge `origin/<branch>` locally.
+     - If the branch is behind `origin/{{base_branch}}`, catch up by merging `origin/{{base_branch}}`: `git -C "{{docs}}" merge --no-edit origin/{{base_branch}}` (see **Merging and conflicts** below).
 
 ## ARCHITECTURE.md sections the skills rely on
 
@@ -116,19 +126,55 @@ When `/prd` or `/bug-spec` starts in a session that already ran `/ask`, that con
 - **`prd: { area, brs: { BR-n: <hash> } }`** pins the exact text of each requirement the spec answers for. Print it with `aiwf hash --docs "{{docs}}" prd <area> BR-n …`. If a pinned requirement is edited later, validation warns on the spec *(validated)*.
 - **`specHash:`** in a ticket pins its spec. Print it with `aiwf hash --docs "{{docs}}" spec <KEY>`. If the spec changes later, validation warns that the tickets are stale *(validated)*.
 
-## Git
+## Git and PRs (docs repo)
 
-In the code repos, git is read-only (`log`, `show`, `diff`, `grep`, `status`). To read a branch other than the base, follow `branches.md`.
+In the code repos, git is strictly read-only (`log`, `show`, `diff`, `grep`, `status`). To read a branch other than the base, follow `branches.md`.
 
-In the docs repo you also branch, stage, commit and push, yourself: these run without asking the engineer. Tell them the branch and what each commit holds.
-- **Branch:** before writing, `git -C "{{docs}}" switch -c <KEY>-<slug>` from an up-to-date `{{base_branch}}`. If the engineer is already on a branch for this change, stay on it. Never commit on `{{base_branch}}`.
-- **Commit:** once the documents pass `aiwf validate`, `git -C "{{docs}}" add <paths>` and `git -C "{{docs}}" commit -m "<message>"`. Stage only the files this change wrote.
-- **Push:** run exactly `aiwf docs push {{workspace}}/.aiwf/guard.json`, alone, with nothing chained to it. It's the only call the sandbox lets reach GitHub. It pushes the current branch, refuses `{{base_branch}}`, and never forces. `git push` is refused.
-- **Not yours:** pull, fetch, merge, rebase, reset, and anything that discards work. Opening the PR is the engineer's, from the link the push prints.
+In the docs repo, **you handle all routine git and PR operations yourself without asking the engineer** (they are auto-approved by the guard and run cleanly through `aiwf docs`). Always tell the engineer which branch, commits and PR link you created or updated.
+
+- **Sync & fetch:**
+  - `aiwf docs sync {{workspace}}/.aiwf/guard.json` — syncs all workspace code clones AND fetches the docs repo (`origin`, `--prune`, fast-forwards local `{{base_branch}}`, prints status).
+  - `aiwf docs fetch {{workspace}}/.aiwf/guard.json` — fetches only the docs repo and prints its full status (branch, dirty files, stashes, ahead/behind, whether merged, remote branches).
+  - `aiwf docs pull {{workspace}}/.aiwf/guard.json` — fetches and fast-forwards the current docs branch from `origin/<branch>`.
+- **Branch, switch & context-switch:**
+  - New branch from fresh base: `git -C "{{docs}}" switch -c <branch> --no-track origin/{{base_branch}}`. Never commit directly on `{{base_branch}}`.
+  - Switch to an existing local or remote branch: `git -C "{{docs}}" switch <branch>`.
+  - Context-switch with uncommitted WIP: `git -C "{{docs}}" stash push -u -m "wip: <current-branch>"` before switching; `git -C "{{docs}}" stash pop` when resuming. Never drop or clear stashes.
+  - Clean up an already-merged local branch: `git -C "{{docs}}" branch -d <old-branch>` (safe merged-only delete; `-D` is blocked).
+- **Merging and conflicts (including concurrent PRD/spec work):**
+  - Catch up with `{{base_branch}}` or combine with a teammate's branch via merge (never rebase, so pushing never needs `--force`): `git -C "{{docs}}" merge --no-edit origin/{{base_branch}}` (or `origin/<teammate-branch>`).
+  - If a merge conflicts: resolve the markdown carefully keeping both changes. If two branches added the same `BR-n`, `S-n`, `Q-n` or `D-n` id in the same document, renumber **this branch's** new id(s) to the next free number across the PRD, spec (`prd.brs`, PRD coverage, scenario tags) and tickets (`brs:`), re-pin hashes with `aiwf hash`, verify `aiwf validate "{{docs}}"` passes with 0 errors, then `git add` and `git commit`.
+- **Commit:** once documents pass `aiwf validate "{{docs}}"`, stage only the files this change wrote (`git -C "{{docs}}" add <paths>`) and commit (`git -C "{{docs}}" commit -m "<message>"`).
+- **Push and open/update PR:**
+  - Write `{{workspace}}/.aiwf/pr.md` with YAML frontmatter and a concise reviewer-focused body:
+    ```markdown
+    ---
+    title: "<KEY>: <short summary>"
+    draft: false
+    ---
+    ## Summary
+    - ...
+
+    ## Decisions
+    - ... (flag any that overrode the recommendation or a hard rule)
+
+    ## Contract changes
+    - ... (per layer, if any)
+
+    ## Warnings / Open items
+    - None (or list every `aiwf validate` warning and open question)
+    ```
+    Set `draft: true` when the PR is still a work in progress (e.g., `/prd` or `/spec` finished on the one-PR path before `/tickets`, or open questions remain); set `draft: false` when ready for review (which also marks an existing draft PR ready).
+  - Run `aiwf docs pr {{workspace}}/.aiwf/guard.json` **alone, with nothing chained to it**. It pushes the current branch (refusing `{{base_branch}}` and never forcing) and creates or updates the GitHub PR automatically, printing the PR URL.
+  - To push an incremental commit without updating the PR description, run `aiwf docs push {{workspace}}/.aiwf/guard.json` alone.
+- **Read PR status and review comments:**
+  - Run `aiwf docs pr-view {{workspace}}/.aiwf/guard.json` alone to read the current branch's PR URL, merge state, CI checks, reviews, inline review comments and conversation comments (or list open docs PRs when on `{{base_branch}}`). Use this whenever the engineer asks to address PR feedback or check PR status — never make them copy-paste GitHub comments.
+- **Still off-limits:** force-pushing, committing/pushing `{{base_branch}}`, `git reset`, `git branch -D`, `git stash drop/clear`, editing `aiwf.yaml` directly, and anything that discards work.
+- **Adding or creating a repo:** if an investigation hits a repo that isn't in `aiwf.yaml` yet (first check `{{workspace}}/.aiwf/state.json` to make sure it wasn't just `skipped` during sync), propose adding an existing repo (`aiwf repo add --docs {{docs}} <remote-or-owner/repo> --language <lang> [--role <role>] [--branch <branch>] [--layer <layer-id>]`) or creating a new private GitHub repo via `gh` (`aiwf repo create --docs {{docs}} <owner/repo> --language <lang> [--role <role>] [--branch <branch>] [--layer <layer-id>] [--description "..."]`), each run standalone with nothing chained. The guard never auto-approves either command, so Claude Code always asks the engineer to confirm the exact repo before it creates/edits `repos:`/`layers:` and syncs the clone. If an org sandbox policy blocks it, ask the engineer to run `! aiwf repo add …` or `! aiwf repo create …`. Commit `aiwf.yaml` on a docs branch and open/update a PR so the rest of the team gets the repo too.
 
 ## Next moves after any session
 
-Tell the engineer:
-- set `status: approved` only when the rules above hold;
-- the branch you committed and pushed; they open one PR for the change (PRD amendment, spec and tickets together, unless it's PRD first) from the link the push printed;
-- the PR merges after review by someone other than the author.
+After committing and running `aiwf docs pr {{workspace}}/.aiwf/guard.json` (or `aiwf docs push` for an interim save), tell the engineer:
+- the branch, commit(s) and **PR URL** (or note if `gh` wasn't logged in and give the push URL);
+- whether `status: approved` is set (only when the rules above hold) and whether the PR is a draft or ready for review;
+- the natural next step (e.g. continue with `/spec <KEY>` or `/tickets <KEY>`, or send the PR for review by someone other than the author).

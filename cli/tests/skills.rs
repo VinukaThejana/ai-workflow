@@ -100,12 +100,14 @@ fn a_project_with_jira_off_gets_the_jira_off_reference() {
 }
 
 #[test]
-fn the_sync_step_says_who_runs_sync() {
+fn the_sync_step_runs_docs_sync_in_both_modes_with_org_fallback_when_sandboxed() {
     let ws = Path::new("/ws/acme");
     let sandboxed = context(ws);
     let open = SkillContext { sandboxed: false, ..context(ws) };
     let step = "{{sync_step}}";
-    assert!(sandboxed.render(step).contains("! aiwf sync \"/docs/acme\""), "{}", sandboxed.render(step));
-    let by_agent = open.render(step);
-    assert!(by_agent.contains("aiwf sync \"/docs/acme\"") && !by_agent.contains('!'), "{by_agent}");
+    let rendered_sandboxed = sandboxed.render(step);
+    assert!(rendered_sandboxed.contains("aiwf docs sync /ws/acme/.aiwf/guard.json"), "{rendered_sandboxed}");
+    assert!(rendered_sandboxed.contains("! aiwf sync \"/docs/acme\""), "{rendered_sandboxed}");
+    let rendered_open = open.render(step);
+    assert!(rendered_open.contains("aiwf docs sync /ws/acme/.aiwf/guard.json") && !rendered_open.contains('!'), "{rendered_open}");
 }

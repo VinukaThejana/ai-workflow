@@ -89,12 +89,13 @@ pub struct SkillContext<'a> {
     pub sandboxed: bool,
 }
 
-/// `{{sync_step}}` with the sandbox on: sync writes the clones and reaches GitHub, which the
-/// sandbox forbids, so the engineer runs it.
-const SYNC_BY_ENGINEER: &str = "Ask the engineer to run `aiwf sync`. It must run outside the sandbox, because it writes the clones and reaches GitHub, and the `!` prefix does that:\n\n   ```\n   ! aiwf sync \"{{docs}}\"\n   ```\n\n   Wait for its output.";
+/// `{{sync_step}}` with the sandbox on: `aiwf docs sync` is in `sandbox.excludedCommands` and
+/// auto-approved by the guard, so the agent runs it directly without interrupting the engineer.
+/// Falls back to `! aiwf sync` only if an org's managed settings ignore workspace exclusions.
+const SYNC_BY_ENGINEER: &str = "Run `aiwf docs sync` yourself with Bash (alone, with nothing chained to it; it refreshes both the code clones and the docs repo's remote branches):\n\n   ```\n   aiwf docs sync {{workspace}}/.aiwf/guard.json\n   ```\n\n   If an org-level sandbox policy blocks it, ask the engineer to run `! aiwf sync \"{{docs}}\"` instead and wait for its output.";
 
-/// `{{sync_step}}` with the sandbox off: the agent runs sync itself.
-const SYNC_BY_AGENT: &str = "Run `aiwf sync` yourself with Bash, and wait for it to finish (it fetches every repo, and re-indexes the ones that moved):\n\n   ```\n   aiwf sync \"{{docs}}\"\n   ```";
+/// `{{sync_step}}` with the sandbox off: the agent runs `aiwf docs sync` directly with Bash.
+const SYNC_BY_AGENT: &str = "Run `aiwf docs sync` yourself with Bash (it refreshes both the code clones and the docs repo's remote branches):\n\n   ```\n   aiwf docs sync {{workspace}}/.aiwf/guard.json\n   ```";
 
 impl SkillContext<'_> {
     /// `template` with every placeholder filled in.

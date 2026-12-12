@@ -42,7 +42,10 @@ Answer only from these: the code in the workspace clones (any branch), their git
    - When the conversation turns into work, name the next move: `/bug-spec` when the code breaks an intended rule and should be fixed; `/prd` when the code works as built but the business wants it to behave differently. The engineer starts it in this session, and it picks up from your findings.
    - *Done when* every sentence of the answer is either cited, marked inferred, or marked not found.
 
-5. **Correct the map.** If the answer contradicts `ARCHITECTURE.md` or an `architecture/` file, or fills a gap the next investigation would hit, show the exact edit (the section, the old text and the new, with citations) and ask before writing it. A changed hard rule needs the engineer's explicit approval. After an edit, run `aiwf citations --docs "{{docs}}" "{{docs}}/ARCHITECTURE.md"` (plus any `architecture/` file you edited) and fix every error. The engineer commits it.
-   - *Done when* the map is corrected, or the engineer declined, or nothing in it was wrong or missing.
+5. **Correct the map.** If the answer contradicts `ARCHITECTURE.md` or an `architecture/` file, or fills a gap the next investigation would hit, show the exact edit (the section, the old text and the new, with citations) and ask before writing it. A changed hard rule needs the engineer's explicit approval. If approved:
+   - Run `aiwf docs fetch {{workspace}}/.aiwf/guard.json`. Stash any unrelated uncommitted WIP (`git -C "{{docs}}" stash push -u -m "wip: <current-branch>"`) if needed, and create a fresh branch `docs/architecture-<short-slug>` from `origin/{{base_branch}}` (`git -C "{{docs}}" switch -c docs/architecture-<short-slug> --no-track origin/{{base_branch}}`) — never leave map edits uncommitted on `{{base_branch}}` or mixed into another feature's branch.
+   - Apply the edit, run `aiwf citations --docs "{{docs}}" "{{docs}}/ARCHITECTURE.md"` (plus any `architecture/` file you edited) and `aiwf validate "{{docs}}"`, and fix every error.
+   - Commit the map edit, write `{{workspace}}/.aiwf/pr.md` (`title: "Docs: <what was corrected>"`, `draft: false`), run `aiwf docs pr {{workspace}}/.aiwf/guard.json`, and share the PR link.
+   - *Done when* the map PR is opened, or the engineer declined, or nothing in it was wrong or missing.
 
 Follow-up questions repeat steps 2–5; skip the sync.

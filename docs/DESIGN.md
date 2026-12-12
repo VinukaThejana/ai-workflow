@@ -187,11 +187,11 @@ The docs repo can live anywhere. Every command takes its path.
   - **`CLAUDE.md`:** tier routing, read-only rules, the docs repo's path, `codegraph explore -p <repo>` usage, and the repo and layer tables.
   - **`.claude/settings.json`:** the **sandbox** is the boundary, enforced by the OS for Bash and its children (bubblewrap and socat on Linux, Seatbelt on macOS):
     - writes are allowed in the workspace and docs repo, but not to any code repo entry except `.codegraph/`, and not to anything sync owns (`.aiwf/`, `.claude/`, `CLAUDE.md`, `aiwf.yaml`);
-    - reads are denied for secret files found in the clones, and for `~/.ssh`, `~/.aws`, `~/.gnupg` and `~/.config/aiwf`;
+    - reads are denied for secret files found in the clones, and for `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh` and `~/.config/aiwf`;
     - network is allowed only to Jira, when enabled;
-    - there's no unsandboxed fallback and no bypass mode.
+    - there's no unsandboxed fallback and no bypass mode, except the six exact `aiwf docs <sync|fetch|pull|push|pr|pr-view> <policy>` commands (which trust only write-locked config/policy and run git with hooks off).
 
-    Permission deny rules repeat these limits for Claude's Read and Edit tools (and keep `.codegraph/` writable, since Claude Code adds Edit denials to the sandbox's). The `aiwf guard` hook is **advisory only**. Skills run `/workspace-sync` at the start of every session: with the sandbox on it asks the engineer to run `! aiwf sync`; with `sandbox.enabled: false` (Ting, during the trial) the agent runs it, and only the permission rules and the hook apply.
+    Permission deny rules repeat these limits for Claude's Read and Edit tools (and keep `.codegraph/` writable, since Claude Code adds Edit denials to the sandbox's). The `aiwf guard` hook is **advisory only** and auto-approves the workflow's own commands, including safe local docs git (`switch`, `branch -d`, `add`, `commit`, `merge`, non-destructive `stash`) and the six `aiwf docs` calls. Skills run `/workspace-sync` (`aiwf docs sync <policy>`) directly at the start of every session, syncing both code clones and the docs repo's remote branches.
   - **`.claude/skills/`** and **`.claude/agents/`:** the skills and the `fresh-reviewer` agent. Sync removes skills it installed earlier that are no longer shipped, and never touches hand-added ones.
   - **`.aiwf/reference/`:** the shared reference. When Jira is off, it gets the Jira-off variant of `jira.md`.
 - Personal notes go in `CLAUDE.local.md`, which sync never touches.

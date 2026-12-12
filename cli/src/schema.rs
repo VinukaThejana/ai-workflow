@@ -160,7 +160,7 @@ pub struct WorkflowConfig {
 }
 
 /// The docs repo's own settings.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct DocsRepo {
     /// The branch approved PRDs and specs are merged into. "Approved" means on this branch:
@@ -197,7 +197,7 @@ pub struct Layer {
     pub jira_labels: Vec<Text>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Jira {
     /// When false, nothing reads or writes Jira: skills take pasted ticket text and end with a
@@ -220,7 +220,7 @@ fn enabled_by_default() -> bool {
 
 /// The workspace sandbox switch. When off, the agent can reach the network and run `aiwf sync`
 /// itself; the permission deny rules and the guard hook still apply.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Sandbox {
     #[serde(default = "enabled_by_default")]
@@ -233,7 +233,7 @@ impl Default for Sandbox {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct IssueTypes {
     pub epic: Text,
@@ -241,7 +241,7 @@ pub struct IssueTypes {
     pub bug: Text,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LinkTypes {
     pub blocks: Text,

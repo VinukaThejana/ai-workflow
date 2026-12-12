@@ -75,13 +75,19 @@ Read these first and follow them throughout. They're the single source for the r
 9. **Validate.** Run `aiwf validate "{{docs}}"`.
    - *Done when* it reports 0 errors.
 
-10. **Update Jira** following `jira.md`'s status rules.
+10. **Commit, push and open/update the PR** following `documents.md` (**Git and PRs**):
+    - Ensure you're on the feature branch (never `{{base_branch}}`), stage only the files this PRD change wrote, and commit.
+    - **PRD first (ready for sign-off):** if Open questions allow `status: approved`, set `status: approved`, re-validate, commit, write `{{workspace}}/.aiwf/pr.md` (`draft: false`), and run `aiwf docs pr {{workspace}}/.aiwf/guard.json`.
+    - **Default one-PR path (or open questions remain):** write `{{workspace}}/.aiwf/pr.md` (`draft: true`) and run `aiwf docs pr {{workspace}}/.aiwf/guard.json` so the draft is backed up and visible early.
 
-11. **Hand off.** Tell the engineer:
+11. **Update Jira** following `jira.md`'s status rules.
+
+12. **Hand off.** Tell the engineer:
     - which files changed, and the BR ids added or changed;
+    - the branch, commit and **PR link**;
     - the open questions, their owners, and which BRs they block;
     - the Jira steps, per `jira.md`.
 
     Then the next move:
-    - **By default:** continue with `/spec <KEY>` on the same branch, so the PRD amendment, the spec and the tickets go in one PR.
-    - **PRD first:** when the client or PM must sign off the business rules before the spec, set `status: approved` once the rules in `documents.md` allow it, and open a PRD-only PR.
+    - **By default:** continue with `/spec <KEY>` on the same branch (the PR updates in place as `/spec` and `/tickets` finish).
+    - **PRD first:** send the PR link for business-rule review.

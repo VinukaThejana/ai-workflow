@@ -3,7 +3,7 @@
 //! checking them out.
 
 use crate::config::{user_config_path, workspace_path};
-use crate::git::{first_line, git};
+use crate::git::{first_line, git_no_hooks};
 use crate::paths::absolute;
 use crate::schema::{Repo, UserConfig, WorkflowConfig};
 use crate::settings::{write_json, write_workspace_settings};
@@ -171,7 +171,7 @@ fn sync_repo(workspace: &Path, repo: &Repo, user: &UserConfig) -> RepoResult {
     let url = user.resolve_remote(&repo.remote);
     let result = |outcome| RepoResult { repo: repo.name.to_string(), outcome };
     let skipped = |reason: String| result(RepoOutcome::Skipped { reason });
-    let run = |args: &[&str]| git(args, Some(&dir));
+    let run = |args: &[&str]| git_no_hooks(args, Some(&dir));
 
     let mut change = Change::Unchanged;
     let mut note = None;
@@ -180,7 +180,7 @@ fn sync_repo(workspace: &Path, repo: &Repo, user: &UserConfig) -> RepoResult {
             return skipped("folder exists but isn't a git clone".into());
         }
         let dir_arg = dir.display().to_string();
-        let clone = git(&["clone", "--quiet", "--branch", &repo.base_branch, "--", &url, &dir_arg], None);
+        let clone = git_no_hooks(&["clone", "--quiet", "--branch", &repo.base_branch, "--", &url, &dir_arg], None);
         if !clone.ok {
             let hint = if url == *repo.remote {
                 format!(" (if you reach GitHub through an SSH alias or HTTPS, add a remoteRewrites entry to {})", user_config_path().display())
@@ -252,7 +252,7 @@ fn sync_repo(workspace: &Path, repo: &Repo, user: &UserConfig) -> RepoResult {
 /// reason the clone is skipped instead.
 fn follow_base_branch(dir: &Path, current: &str, base: &str) -> std::result::Result<(), String> {
     let refused = format!("on branch '{current}', expected '{base}'");
-    let run = |args: &[&str]| git(args, Some(dir));
+    let run = |args: &[&str]| git_no_hooks(args, Some(dir));
 
     let unpushed = run(&["rev-list", "--count", "@{upstream}..HEAD"]);
     if !unpushed.ok || unpushed.out != "0" {

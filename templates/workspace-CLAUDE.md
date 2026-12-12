@@ -22,6 +22,24 @@ The only place you write is the docs repo: `{{docs}}`
 - Architecture map, read it before investigating: `ARCHITECTURE.md`. If it doesn't exist yet, say so; don't invent an architecture.
 - Check your work with `aiwf validate "{{docs}}"`
 
+## Docs repo git and PRs
+
+You own all routine git and PR work in `{{docs}}` — never interrupt the engineer to switch branches, pull the base branch, run `! aiwf sync`, merge changes, or open a docs PR manually. Use `.aiwf/reference/documents.md` (**Preflight** and **Git and PRs**):
+- `aiwf docs sync` / `fetch` / `pull` / `push` / `pr` / `pr-view` (each passed `{{workspace}}/.aiwf/guard.json`, standalone) handle syncing, fetching, pulling, pushing, creating/updating PRs, and reading PR review comments & CI checks.
+- Safe local git in `{{docs}}` (`switch`, `branch -d`, `add`, `commit`, `merge`, `stash push/pop/apply/list`) runs without prompting. Never commit on the base branch, never force-push, and never discard work.
+- When the engineer asks to address PR feedback, update from the base branch, merge with another person's branch, or switch to another feature/bug mid-work, handle the git and PR steps directly.
+
+## Missing or unavailable repos
+
+Before telling the engineer a repo isn't available, check `{{workspace}}/.aiwf/state.json`:
+- **Listed under `skipped`:** tell the engineer the exact skip reason (e.g. wrong `baseBranch`, missing SSH access / `remoteRewrites`, or local changes) and how to fix it.
+- **Not in `aiwf.yaml` at all:** never try to edit `aiwf.yaml` directly (it stays write-locked). Instead, propose adding an existing repo or creating a new GitHub repo (private by default via `gh`):
+  ```sh
+  aiwf repo add --docs {{docs}} <remote-or-owner/repo> --language <lang> [--role <role>] [--branch <branch>] [--layer <layer-id>]
+  aiwf repo create --docs {{docs}} <owner/repo> --language <lang> [--role <role>] [--branch <branch>] [--layer <layer-id>] [--description "..."]
+  ```
+  Claude Code will prompt the engineer to approve the exact repo before anything runs; once approved, `aiwf repo add`/`create` validates `aiwf.yaml`, updates only `repos:` (and any named `layers:`), and syncs/indexes the clone in one step. Afterwards, include `aiwf.yaml` in the current docs PR (or open a small `docs/add-repo-<name>` PR via `aiwf docs pr`).
+
 ## Reading code: use CodeGraph first
 
 Each repo has its own CodeGraph index. Reach for it before grep or reading whole files, and always pass the repo with `-p`:

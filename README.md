@@ -41,31 +41,26 @@ Prefer to do it yourself? See [Manual setup](#manual-setup).
 
 ## Daily use
 
-1. **Start a branch in the docs repo**, from its base branch (`main` unless `docs.baseBranch` in `aiwf.yaml` says otherwise):
-   ```sh
-   cd ~/projects/pandyt/workflow/<project>/docs
-   git switch main && git pull && git switch -c AC-12-evening-boost
-   ```
-2. **Open Claude Code in the workspace:** the folder `aiwf sync` printed, usually `cd ../workspace && claude`.
-3. **Work with the skills:**
+1. **Open Claude Code in the workspace:** the folder `aiwf sync` printed, usually `cd ~/projects/pandyt/workflow/<project>/workspace && claude`.
+2. **Work with the skills:**
 
    | You want to… | Type | You get |
    |---|---|---|
-   | understand how something works today, on any branch | `/ask how are rider payouts calculated?` | an answer with code references, in chat |
-   | record a new requirement (paste the ticket, or just describe it) | `/prd` | a PRD in `prds/<area>/prd.md` |
+   | understand how something works today, on any branch | `/ask how are rider payouts calculated?` | an answer with code references, in chat (and an automatic map-fix PR if `ARCHITECTURE.md` needs a correction) |
+   | record a new requirement (paste the ticket, or just describe it) | `/prd` | a PRD in `prds/<area>/prd.md` on a fresh branch |
    | design how to build an approved PRD | `/spec AC-12` | a spec in `specs/AC-12-…/spec.md` |
    | specify a bug fix | `/bug-spec AC-15` | a bug spec with the root cause and a failing test |
-   | split an approved spec into work | `/tickets AC-12` | one ticket per repo, plus a QA ticket |
-   | change an approved spec because the build showed it must differ | `/amend AC-12 the boost needs a cap field because…` | the spec change as a Decision, carried into every affected ticket |
+   | split an approved spec into work | `/tickets AC-12` | one ticket per repo, plus a QA ticket, and a ready-for-review PR |
+   | change an approved spec because the build showed it must differ | `/amend AC-12 the boost needs a cap field because…` | the spec change as a Decision, carried into every affected ticket, and an amendment PR |
 
-   Each skill asks you questions in rounds, each with a recommended answer; reply "yes" to accept it. It ends with a fresh-eyes review and tells you the next step. No Jira ticket yet? It uses a `DRAFT-1`-style key.
-4. **Review, commit and open one PR** in the docs repo: the PRD, spec and tickets for one change go together. A teammate reviews it, and merging approves it.
+   Each skill asks you questions in rounds, each with a recommended answer; reply "yes" to accept it. It ends with a fresh-eyes review and opens/updates the docs PR for you. No Jira ticket yet? It uses a `DRAFT-1`-style key.
+3. **Review and merge:** a teammate reviews the PR that the agent opened, and merging approves it.
 
 Good to know:
-- **Bring your branch up to date before `/spec` and `/tickets`** (`git pull origin main`): they build only on approved documents, and the agent can't pull for you.
-- **The agent branches, commits and pushes the docs repo itself**, without asking, but never on `main` and never with force. You open the PR from the link the push prints. In the code repos it stays read-only. Its other routine commands (the `aiwf` and CodeGraph reads, read-only git) don't ask either; Jira writes and anything unusual still do.
-- **`!` runs a command in your own shell** from the Claude prompt. When a skill asks you to run `! aiwf sync`, type exactly that.
-- **The build shows the spec is wrong?** Don't let the code drift from it: run `/amend <KEY>` on a new docs branch, and link that PR from your code PR.
+- **The agent handles all routine docs-repo git and PR work for you** without prompting: syncing the workspace, fetching `main`, creating/switching/cleaning up merged branches, stashing WIP when you context-switch, merging `origin/main` (including renumbering colliding `BR-n` ids), committing, pushing, opening/updating GitHub PRs (with `gh`), and reading PR review comments. It never commits or pushes directly to `main`, never force-pushes, and never discards work. Code repos stay strictly read-only. Jira writes and anything unusual still ask.
+- **Want automatic PR creation and comment reading?** Make sure GitHub CLI (`gh`) is installed and signed in (`gh auth login`; `aiwf doctor` checks this). Without `gh`, the agent still pushes and prints GitHub's create-PR link.
+- **Missing or new repo during a session?** `aiwf.yaml` stays write-locked so the agent can't weaken the sandbox or deny rules, but when a needed repo isn't in `aiwf.yaml` yet (or needs to be created on GitHub), the agent proposes `aiwf repo add` or `aiwf repo create` and asks you to approve it — creating/adding the repo, validating, cloning and indexing it in one step.
+- **The build shows the spec is wrong?** Don't let the code drift from it: run `/amend <KEY>` and link the docs PR it opens from your code PR.
 - **Small change?** Each skill first sizes the work. A one-repo change of a day or less needs no documents: you build it from the ticket.
 
 ## Commands
