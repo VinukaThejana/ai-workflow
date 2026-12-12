@@ -38,11 +38,12 @@ Ask the person one question: are they **joining** a project that already has a d
 
 4. **Tools.** Check each with `command -v`, and install only what's missing:
    - Rust 1.88 or newer. If `cargo --version` is older (a distro package often is), or missing, install rustup: `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y`, then `. "$HOME/.cargo/env"`. With rustup already there, `rustup update stable`.
-   - Claude Code: you're probably running in it already. If not, see https://code.claude.com/docs/en/setup; **Person:** run `claude` once and log in.
+   - A coding agent (Claude Code, Gemini CLI, Antigravity, Codex, OpenCode…): you're probably running in one already. Make sure the person is logged in to their preferred agent.
    - CodeGraph: `curl -fsSL https://raw.githubusercontent.com/colbymchenry/codegraph/main/install.sh | sh`, then `codegraph telemetry off`, because it will index client code. It installs into `~/.local/bin`, which isn't on `PATH` everywhere (macOS especially).
+   - GitHub CLI (`gh`), so the agent can open/update docs PRs, read PR review comments, and create new repos when you approve it: on macOS, `brew install gh`; on Linux, see https://cli.github.com. Then check `gh auth status`; if logged out, **Person:** run `gh auth login` in their own terminal window.
 
-   New tools must be on `PATH` in the person's own shells, not just yours: check with `$SHELL -ilc 'command -v cargo codegraph'`. If one is missing there, ask, then add the folder (`~/.cargo/bin` or `~/.local/bin`) to their shell profile (`~/.zshrc` or `~/.bashrc`) with `export PATH="$HOME/.local/bin:$PATH"`.
-   - **Done when** `$SHELL -ilc 'cargo --version && codegraph --version'` prints both, and cargo is 1.88 or newer.
+   New tools must be on `PATH` in the person's own shells, not just yours: check with `$SHELL -ilc 'command -v cargo codegraph gh'`. If one is missing there, ask, then add the folder (`~/.cargo/bin` or `~/.local/bin`) to their shell profile (`~/.zshrc` or `~/.bashrc`) with `export PATH="$HOME/.local/bin:$PATH"`.
+   - **Done when** `$SHELL -ilc 'cargo --version && codegraph --version'` prints both, cargo is 1.88 or newer, and `gh auth status` succeeds (or the person chose to skip `gh` and open PRs from push links).
 
 5. **Install aiwf**, at the newest release:
    ```sh
@@ -111,6 +112,6 @@ End with a short report:
 - the version of each tool you installed, and `aiwf --version`;
 - the last `aiwf doctor` result, with any remaining `warn` lines;
 - what the person still has to do: **Person** steps they haven't done, and anything you left uncommitted or unpushed;
-- how to start: `cd <the workspace folder aiwf sync printed> && claude`, in a **new** Claude Code session. The skills exist only there. Then point them to **Daily use** in the README (`~/.cache/aiwf-install/README.md`) for the first `/ask` or `/prd`.
+- how to start: `cd <the workspace folder aiwf sync printed>` and start your coding agent (`claude`, `gemini`, `agy`, `codex`, etc.) in a **new** session there. The skills exist only in the workspace. Then point them to **Daily use** in the README (`~/.cache/aiwf-install/README.md`) for the first `/ask` or `/prd`.
 
 Later, `aiwf update` installs a newer release; then `aiwf sync` in each docs repo.

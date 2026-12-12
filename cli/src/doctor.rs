@@ -37,13 +37,14 @@ impl Check {
 pub fn run_doctor(docs: Option<&Path>, user_config_path: &Path) -> Vec<Check> {
     let mut checks = vec![
         tool("git", &["--version"], Status::Fail, "git isn't installed. Install it first."),
-        tool("claude", &["--version"], Status::Warn, "Claude Code isn't installed. You need it to use the workspace skills."),
+        check_agents(),
         tool(
             "codegraph",
             &["--version"],
             Status::Warn,
             "CodeGraph isn't installed: sync will skip indexing and the agent falls back to grep.",
         ),
+        check_gh(),
     ];
     // Sandbox tools matter only to a project with the sandbox on, so `check_project` checks them
     // there (as failures). Without a project, a missing one is just a warning.
@@ -300,6 +301,50 @@ pub fn telemetry_enabled(status_output: &str) -> Option<bool> {
         Some(false)
     } else {
         None
+    }
+}
+
+/// Coding agent CLIs `aiwf` detects in `doctor`. Any one of them works with the workspace.
+const KNOWN_AGENTS: &[(&str, &str)] = &[
+    ("claude", "Claude Code"),
+    ("gemini", "Gemini CLI"),
+    ("agy", "Antigravity"),
+    ("codex", "Codex"),
+    ("opencode", "OpenCode"),
+];
+
+/// Checks whether at least one supported coding agent CLI is installed on PATH.
+fn check_agents() -> Check {
+    let found: Vec<&str> = KNOWN_AGENTS
+        .iter()
+        .filter(|(bin, _)| Command::new(bin).arg("--version").output().is_ok_and(|out| out.status.success()))
+        .map(|(_, label)| *label)
+        .collect();
+    if found.is_empty() {
+        Check::new(
+            Status::Warn,
+            "no coding agent CLI found on PATH (checked claude, gemini, agy, codex, opencode). \
+             Install your preferred agent to use the workspace skills.",
+        )
+    } else {
+        Check::new(Status::Ok, format!("agents: {}", found.join(", ")))
+    }
+}
+
+/// `gh` (GitHub CLI) lets the agent open, update and read docs PRs automatically. Missing or
+/// logged-out `gh` is only a warning: pushing still works and prints GitHub's create-PR link.
+fn check_gh() -> Check {
+    match Command::new("gh").args(["auth", "status"]).env("GH_PROMPT_DISABLED", "1").output() {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Check::new(
+            Status::Warn,
+            "gh (GitHub CLI) isn't installed: the agent can push docs branches, but can't open or read docs PRs automatically.",
+        ),
+        Err(error) => Check::new(Status::Warn, format!("can't run gh ({error})")),
+        Ok(output) if output.status.success() => Check::new(Status::Ok, "gh: signed in to GitHub (docs PRs enabled)"),
+        Ok(_) => Check::new(
+            Status::Warn,
+            "gh isn't logged in: run `gh auth login` so the agent can open and read docs PRs automatically.",
+        ),
     }
 }
 

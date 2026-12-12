@@ -1,10 +1,10 @@
 # aiwf
 
-aiwf turns a business requirement into a **PRD**, then a **technical spec**, then **tickets** that developers can build and test independently. An AI agent (Claude Code) does the drafting: it reads your code, asks you the questions that matter, and cites the code for every claim. aiwf's checks keep the documents honest, so nothing is approved with open questions and no ticket drifts from its spec.
+aiwf turns a business requirement into a **PRD**, then a **technical spec**, then **tickets** that developers can build and test independently. Any coding agent (Claude Code, Gemini CLI, Antigravity, Codex, Cursor, OpenCode…) does the drafting: it reads your code, asks you the questions that matter, and cites the code for every claim. aiwf's checks keep the documents honest, so nothing is approved with open questions and no ticket drifts from its spec.
 
 ## Set it up with your agent
 
-The quickest way: paste this into Claude Code, in any folder. The agent installs everything, asks whether you're **joining** a project or **starting** one, and stops for the few steps only you can do.
+The quickest way: paste this into your coding agent, in any folder. The agent installs everything, asks whether you're **joining** a project or **starting** one, and stops for the few steps only you can do.
 
 ```text
 Set up aiwf for me by following its install guide. Get the guide with:
@@ -17,7 +17,7 @@ Ask me whenever a step needs me.
 ```
 
 You'll be asked to:
-- log in to Claude Code, if you haven't;
+- log in to your coding agent (Claude Code, Gemini CLI, Antigravity, Codex…) and `gh`, if you haven't;
 - add an SSH key to your GitHub account, if you don't have one there;
 - run the commands that ask for a password or a login, in a terminal window of your own;
 - ask Vinuka for access to `ai-workflow`, and your project lead for the project's repos;
@@ -32,40 +32,35 @@ Prefer to do it yourself? See [Manual setup](#manual-setup).
 ├── docs/        the docs repo: a git repo the team shares
 │                aiwf.yaml · ARCHITECTURE.md · prds/ · specs/ (specs hold their tickets)
 └── workspace/   made by `aiwf sync`: read-only copies of every code repo, plus the skills
-                 → you start Claude Code here
+                 → you start your coding agent here
 ```
 
-- **The docs repo** is where the documents live. You create branches, commit and open PRs **here**, like any repo. A document counts as approved once it's merged.
+- **The docs repo** is where the documents live. The agent branches, commits, pushes and opens PRs **here** for you; a document counts as approved once a teammate reviews and merges it.
 - **The workspace** is for the agent. It reads the code there, but it writes only into the docs repo. Never work in it yourself; `aiwf sync` refreshes it.
-- **The skills** (`/ask`, `/prd`, `/spec`, `/bug-spec`, `/tickets`, `/amend`) are commands you type in Claude Code. They exist only in the workspace.
+- **The skills** (`/ask`, `/prd`, `/spec`, `/bug-spec`, `/tickets`, `/amend`) are installed into both `.agents/skills/` (Gemini CLI, Antigravity, Codex, Cursor, OpenCode…) and `.claude/skills/` (Claude Code), along with `AGENTS.md`, `GEMINI.md` and `CLAUDE.md`. They exist only in the workspace.
 
 ## Daily use
 
-1. **Start a branch in the docs repo**, from its base branch (`main` unless `docs.baseBranch` in `aiwf.yaml` says otherwise):
-   ```sh
-   cd ~/projects/pandyt/workflow/<project>/docs
-   git switch main && git pull && git switch -c AC-12-evening-boost
-   ```
-2. **Open Claude Code in the workspace:** the folder `aiwf sync` printed, usually `cd ../workspace && claude`.
-3. **Work with the skills:**
+1. **Open your coding agent in the workspace:** the folder `aiwf sync` printed, usually `cd ~/projects/pandyt/workflow/<project>/workspace` and start `claude`, `gemini`, `agy`, `codex`, etc.
+2. **Work with the skills:**
 
    | You want to… | Type | You get |
    |---|---|---|
-   | understand how something works today, on any branch | `/ask how are rider payouts calculated?` | an answer with code references, in chat |
-   | record a new requirement (paste the ticket, or just describe it) | `/prd` | a PRD in `prds/<area>/prd.md` |
+   | understand how something works today, on any branch | `/ask how are rider payouts calculated?` | an answer with code references, in chat (and an automatic map-fix PR if `ARCHITECTURE.md` needs a correction) |
+   | record a new requirement (paste the ticket, or just describe it) | `/prd` | a PRD in `prds/<area>/prd.md` on a fresh branch |
    | design how to build an approved PRD | `/spec AC-12` | a spec in `specs/AC-12-…/spec.md` |
    | specify a bug fix | `/bug-spec AC-15` | a bug spec with the root cause and a failing test |
-   | split an approved spec into work | `/tickets AC-12` | one ticket per repo, plus a QA ticket |
-   | change an approved spec because the build showed it must differ | `/amend AC-12 the boost needs a cap field because…` | the spec change as a Decision, carried into every affected ticket |
+   | split an approved spec into work | `/tickets AC-12` | one ticket per repo, plus a QA ticket, and a ready-for-review PR |
+   | change an approved spec because the build showed it must differ | `/amend AC-12 the boost needs a cap field because…` | the spec change as a Decision, carried into every affected ticket, and an amendment PR |
 
-   Each skill asks you questions in rounds, each with a recommended answer; reply "yes" to accept it. It ends with a fresh-eyes review and tells you the next step. No Jira ticket yet? It uses a `DRAFT-1`-style key.
-4. **Review, commit and open one PR** in the docs repo: the PRD, spec and tickets for one change go together. A teammate reviews it, and merging approves it.
+   Each skill asks you questions in rounds, each with a recommended answer; reply "yes" to accept it. It ends with a fresh-eyes review and opens/updates the docs PR for you. No Jira ticket yet? It uses a `DRAFT-1`-style key. You can also ask the agent in plain chat to *"address the PR review comments"*, *"update from main"* / *"merge with `<teammate>`'s branch"*, *"switch to `<other feature>`"*, or *"add/create repo `<owner>/<repo>`"*.
+3. **Review and merge:** a teammate reviews the PR that the agent opened, and merging approves it.
 
 Good to know:
-- **Bring your branch up to date before `/spec` and `/tickets`** (`git pull origin main`): they build only on approved documents, and the agent can't pull for you.
-- **The agent branches, commits and pushes the docs repo itself**, without asking, but never on `main` and never with force. You open the PR from the link the push prints. In the code repos it stays read-only. Its other routine commands (the `aiwf` and CodeGraph reads, read-only git) don't ask either; Jira writes and anything unusual still do.
-- **`!` runs a command in your own shell** from the Claude prompt. When a skill asks you to run `! aiwf sync`, type exactly that.
-- **The build shows the spec is wrong?** Don't let the code drift from it: run `/amend <KEY>` on a new docs branch, and link that PR from your code PR.
+- **The agent handles all routine docs-repo git and PR work for you** without prompting: syncing the workspace, fetching `main`, creating/switching/cleaning up merged branches, stashing WIP when you context-switch, merging `origin/main` (including renumbering colliding `BR-n` ids), committing, pushing, opening/updating GitHub PRs (with `gh`), and reading PR review comments. It never commits or pushes directly to `main`, never force-pushes, and never discards work. Code repos stay strictly read-only. Jira writes and anything unusual still ask.
+- **Want automatic PR creation and comment reading?** Make sure GitHub CLI (`gh`) is installed and signed in (`gh auth login`; `aiwf doctor` checks this). Without `gh`, the agent still pushes and prints GitHub's create-PR link.
+- **Missing or new repo during a session?** `aiwf.yaml` stays write-locked so the agent can't weaken the sandbox or deny rules, but when a needed repo isn't in `aiwf.yaml` yet (or needs to be created on GitHub), the agent proposes `aiwf repo add` or `aiwf repo create` and asks you to approve it — creating/adding the repo, validating, cloning and indexing it in one step.
+- **The build shows the spec is wrong?** Don't let the code drift from it: run `/amend <KEY>` and link the docs PR it opens from your code PR.
 - **Small change?** Each skill first sizes the work. A one-repo change of a day or less needs no documents: you build it from the ticket.
 
 ## Commands
@@ -86,7 +81,7 @@ aiwf init       # set up a new project's docs repo; run it again after an update
 **What you need:**
 - a C compiler and git: on macOS, `xcode-select --install`; on Linux, your distro's `build-essential` or `base-devel`, and `git`;
 - an SSH key on your GitHub account (`ssh -T git@github.com` greets you by name), with access to `VinukaThejana/ai-workflow` and your project's repos;
-- [Rust](https://rustup.rs), [Claude Code](https://code.claude.com/docs/en/setup) and [CodeGraph](https://github.com/colbymchenry/codegraph) (then run `codegraph telemetry off`);
+- [Rust](https://rustup.rs), a coding agent ([Claude Code](https://code.claude.com/docs/en/setup), Gemini CLI, Antigravity, Codex, Cursor, OpenCode…), [CodeGraph](https://github.com/colbymchenry/codegraph) (then run `codegraph telemetry off`) and [GitHub CLI (`gh`)](https://cli.github.com) (then run `gh auth login`, so the agent can open/read docs PRs and create repos when you approve it);
 - on Linux, for a project with the sandbox on: `bubblewrap` and `socat`.
 
 **Install aiwf** (Rust 1.88 or newer), replacing `vX.Y.Z` with the newest tag on GitHub:

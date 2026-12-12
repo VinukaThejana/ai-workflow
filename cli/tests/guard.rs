@@ -1,4 +1,4 @@
-use aiwf::guard::{GuardPolicy, Verdict, check_command, judge};
+use aiwf::guard::{GuardPolicy, Verdict, check_command, evaluate_hook_json, judge};
 use std::path::{Path, PathBuf};
 
 const WS: &str = "/ws/acme";
@@ -74,14 +74,23 @@ fn a_repo_name_prefix_is_not_the_repo() {
 }
 
 #[test]
-fn the_docs_repo_allows_branching_staging_and_committing() {
+fn the_docs_repo_allows_branching_staging_committing_merging_stashing_and_safe_branch_delete() {
     for (command, cwd) in [
         ("git switch -c AC-12-evening-boost", "/docs"),
+        ("git -C /docs switch -c AC-12-evening-boost --no-track origin/main", WS),
         ("git -C /docs switch AC-12-evening-boost", WS),
         ("git branch AC-13-refunds", "/docs/specs"),
+        ("git branch -d AC-10-old", "/docs"),
+        ("git branch --delete AC-10-old", "/docs"),
         ("git add specs/AC-12-evening-boost", "/docs"),
         ("git -C ../docs commit -m 'Spec AC-12'", "/"),
         ("git -c core.quotePath=false commit -m x", "/docs"),
+        ("git -C /docs merge --no-edit origin/main", WS),
+        ("git -C /docs merge --abort", WS),
+        ("git -C /docs stash", WS),
+        ("git -C /docs stash push -u -m 'wip: AC-12'", WS),
+        ("git -C /docs stash pop", WS),
+        ("git -C /docs stash list", WS),
     ] {
         assert_eq!(check(command, cwd), None, "should allow: {command} in {cwd}");
     }
@@ -91,13 +100,22 @@ fn the_docs_repo_allows_branching_staging_and_committing() {
 fn the_docs_repo_refuses_pushes_discarded_work_and_redirected_git() {
     for (command, cwd, reason) in [
         ("git push origin AC-12", "/docs", "aiwf docs push /ws/acme/.aiwf/guard.json"),
+        ("git fetch origin", "/docs", "aiwf docs fetch /ws/acme/.aiwf/guard.json"),
+        ("git pull", "/docs", "aiwf docs pull /ws/acme/.aiwf/guard.json"),
         ("git switch -C main", "/docs", "git switch is blocked"),
+        ("git switch -Cf main", "/docs", "git switch is blocked"),
         ("git switch --discard-changes main", "/docs", "git switch is blocked"),
         ("git branch -D AC-12", "/docs", "git branch is blocked"),
+        ("git branch -df AC-12", "/docs", "git branch is blocked"),
+        ("git branch --delete --force AC-12", "/docs", "git branch is blocked"),
+        ("git stash drop", "/docs", "git stash is blocked"),
+        ("git stash clear", "/docs", "git stash is blocked"),
         ("git reset HEAD~1", "/docs", "git reset is blocked"),
-        ("git pull", "/docs", "git pull is blocked"),
         // The same commands aimed at a code repo stay read-only.
         ("git -C /ws/acme/acme-api commit -m x", "/docs", "read-only in this workspace"),
+        ("git -C /ws/acme/acme-api merge origin/main", "/docs", "read-only in this workspace"),
+        ("git -C /ws/acme/acme-api stash", "/docs", "read-only in this workspace"),
+        ("git -C /ws/acme/acme-api branch -d old", "/docs", "read-only in this workspace"),
         ("git --git-dir=/ws/acme/acme-api/.git commit -m x", "/docs", "read-only in this workspace"),
         ("git --work-tree /ws/acme/acme-api add .", "/docs", "read-only in this workspace"),
     ] {
@@ -117,11 +135,19 @@ fn approves_the_workflows_own_commands() {
         ("aiwf validate /docs", WS),
         (r#"aiwf citations --docs "/docs" "/docs/ARCHITECTURE.md""#, WS),
         (r#"aiwf jira --docs "/docs" show AC-12"#, WS),
+        ("aiwf docs sync /ws/acme/.aiwf/guard.json", WS),
+        ("aiwf docs fetch /ws/acme/.aiwf/guard.json", WS),
+        ("aiwf docs pull /ws/acme/.aiwf/guard.json", WS),
         ("aiwf docs push /ws/acme/.aiwf/guard.json", WS),
+        ("aiwf docs pr /ws/acme/.aiwf/guard.json", WS),
+        ("aiwf docs pr-view /ws/acme/.aiwf/guard.json", WS),
         (r#"codegraph explore -p acme-api "driver earnings""#, WS),
         ("git -C acme-api show origin/uat:src/orders.ts", WS),
         (r#"git log -1 --format="%h %cs %s" origin/uat"#, WS),
-        (r#"git -C "/docs" switch -c AC-12-evening-boost"#, WS),
+        (r#"git -C "/docs" switch -c AC-12-evening-boost --no-track origin/main"#, WS),
+        (r#"git -C "/docs" merge --no-edit origin/main"#, WS),
+        (r#"git -C "/docs" stash push -u -m "wip: AC-12""#, WS),
+        (r#"git -C "/docs" branch -d AC-10-old"#, WS),
         (r#"git -C "/docs" add specs/AC-12 && git -C "/docs" commit -m "Spec AC-12 (lite); it's ready""#, WS),
     ] {
         assert_eq!(verdict(command, cwd), Verdict::Approve, "should approve: {command}");
@@ -134,6 +160,11 @@ fn leaves_everything_else_to_the_permission_prompt() {
         // Jira writes are seen by the client.
         "aiwf jira --docs /docs comment AC-12 --file note.md",
         "aiwf docs push /tmp/other-policy.json",
+        "aiwf docs pr /tmp/other-policy.json",
+        "aiwf docs unknown /ws/acme/.aiwf/guard.json",
+        // Adding or creating a repo always prompts the engineer to confirm the exact repo.
+        "aiwf repo add --docs /docs Edine-Services/ting-payments --language typescript",
+        "aiwf repo create --docs /docs Edine-Services/ting-payments --language typescript",
         "codegraph init",
         "cat README.md",
         // Ways to run or write something else from an approved-looking command.
@@ -158,4 +189,102 @@ fn leaves_everything_else_to_the_permission_prompt() {
 fn a_refusal_wins_over_approval() {
     assert!(matches!(verdict("git -C /docs push origin AC-12", WS), Verdict::Block(_)));
     assert!(matches!(verdict("git -C acme-api commit -m x", WS), Verdict::Block(_)));
+}
+
+#[test]
+fn guard_speaks_claude_gemini_cli_and_antigravity_hook_protocols() {
+    let pol = policy();
+    let ws = Path::new(WS);
+
+    // Claude Code: PreToolUse on Bash.
+    let claude_ok = evaluate_hook_json(
+        r#"{"tool_name":"Bash","tool_input":{"command":"aiwf docs fetch /ws/acme/.aiwf/guard.json"},"cwd":"/ws/acme"}"#,
+        &pol,
+        ws,
+    );
+    assert_eq!(claude_ok.exit_code, 0);
+    assert!(claude_ok.stdout.as_deref().unwrap_or_default().contains("\"permissionDecision\":\"allow\""));
+
+    let claude_block = evaluate_hook_json(
+        r#"{"tool_name":"Bash","tool_input":{"command":"git -C acme-api commit -m x"},"cwd":"/ws/acme"}"#,
+        &pol,
+        ws,
+    );
+    assert_eq!(claude_block.exit_code, 2);
+    assert!(claude_block.stderr.as_deref().unwrap_or_default().contains("read-only"));
+
+    // Gemini CLI: BeforeTool on shell + read/write tools.
+    let gemini_allow = evaluate_hook_json(
+        r#"{"hook_event_name":"BeforeTool","tool_name":"run_shell_command","tool_input":{"command":"aiwf docs pr /ws/acme/.aiwf/guard.json"},"cwd":"/ws/acme"}"#,
+        &pol,
+        ws,
+    );
+    assert_eq!((gemini_allow.exit_code, gemini_allow.stdout.as_deref()), (0, Some(r#"{"decision":"allow"}"#)));
+
+    let gemini_defer = evaluate_hook_json(
+        r#"{"hook_event_name":"BeforeTool","tool_name":"run_shell_command","tool_input":{"command":"aiwf repo create --docs /docs org/svc"},"cwd":"/ws/acme"}"#,
+        &pol,
+        ws,
+    );
+    assert_eq!((gemini_defer.exit_code, gemini_defer.stdout.as_deref()), (0, Some("{}")));
+
+    let gemini_block_write = evaluate_hook_json(
+        r#"{"hook_event_name":"BeforeTool","tool_name":"write_file","tool_input":{"file_path":"acme-api/src/index.ts"},"cwd":"/ws/acme"}"#,
+        &pol,
+        ws,
+    );
+    assert_eq!(gemini_block_write.exit_code, 0);
+    assert!(gemini_block_write.stdout.as_deref().unwrap_or_default().contains("\"decision\":\"deny\""));
+
+    let gemini_allow_docs = evaluate_hook_json(
+        r#"{"hook_event_name":"BeforeTool","tool_name":"write_file","tool_input":{"file_path":"/docs/prds/billing/prd.md"},"cwd":"/ws/acme"}"#,
+        &pol,
+        ws,
+    );
+    assert_eq!((gemini_allow_docs.exit_code, gemini_allow_docs.stdout.as_deref()), (0, Some(r#"{"decision":"allow"}"#)));
+
+    let gemini_block_secret = evaluate_hook_json(
+        r#"{"hook_event_name":"BeforeTool","tool_name":"read_file","tool_input":{"file_path":"acme-api/.env.local"},"cwd":"/ws/acme"}"#,
+        &pol,
+        ws,
+    );
+    assert!(gemini_block_secret.stdout.as_deref().unwrap_or_default().contains("\"decision\":\"deny\""));
+
+    // Antigravity: camelCase PreToolUse on run_command, write_file/edit_file, read_file.
+    let agy_allow = evaluate_hook_json(
+        r#"{"hookEventName":"PreToolUse","cwd":"/ws/acme","toolCall":{"name":"run_command","args":{"CommandLine":"aiwf docs sync /ws/acme/.aiwf/guard.json"}}}"#,
+        &pol,
+        ws,
+    );
+    assert_eq!(agy_allow.exit_code, 0);
+    assert!(agy_allow.stdout.as_deref().unwrap_or_default().contains("\"decision\":\"allow\""));
+
+    let agy_ask = evaluate_hook_json(
+        r#"{"hookEventName":"PreToolUse","cwd":"/ws/acme","toolCall":{"name":"run_command","args":{"CommandLine":"aiwf repo add --docs /docs org/svc"}}}"#,
+        &pol,
+        ws,
+    );
+    assert_eq!((agy_ask.exit_code, agy_ask.stdout.as_deref()), (0, Some(r#"{"decision":"ask"}"#)));
+
+    let agy_block_config = evaluate_hook_json(
+        r#"{"hookEventName":"PreToolUse","cwd":"/ws/acme","toolCall":{"name":"edit_file","args":{"Path":"/docs/aiwf.yaml"}}}"#,
+        &pol,
+        ws,
+    );
+    assert_eq!(agy_block_config.exit_code, 0);
+    assert!(agy_block_config.stdout.as_deref().unwrap_or_default().contains("\"decision\":\"deny\""));
+
+    let agy_allow_pr_draft = evaluate_hook_json(
+        r#"{"hookEventName":"PreToolUse","cwd":"/ws/acme","toolCall":{"name":"write_file","args":{"Path":"/ws/acme/.aiwf/pr.md"}}}"#,
+        &pol,
+        ws,
+    );
+    assert!(agy_allow_pr_draft.stdout.as_deref().unwrap_or_default().contains("\"decision\":\"allow\""));
+
+    let agy_block_private = evaluate_hook_json(
+        r#"{"hookEventName":"PreToolUse","cwd":"/ws/acme","toolCall":{"name":"read_file","args":{"Path":"~/.config/gh/hosts.yml"}}}"#,
+        &pol,
+        ws,
+    );
+    assert!(agy_block_private.stdout.as_deref().unwrap_or_default().contains("\"decision\":\"deny\""));
 }

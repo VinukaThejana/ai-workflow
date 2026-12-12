@@ -21,11 +21,12 @@ Read these first and follow them throughout:
 ## Steps
 
 1. **Prepare.**
-   - Run the preflight in `documents.md`. The engineer must be on a new docs branch made from `{{base_branch}}`, not on `{{base_branch}}` itself (`git -C "{{docs}}" branch --show-current`).
-   - Find the spec (`specs/<KEY>-*/spec.md`). It must be approved on `{{base_branch}}`: check with `git -C "{{docs}}" show {{base_branch}}:specs/<folder>/spec.md`.
-     - If it isn't merged yet, there's nothing to amend: change it with `/spec` and re-run `/tickets` in the PR it's already in. Stop and say so.
+   - Run the preflight in `documents.md` (`aiwf docs sync` fetches both code branches — including the developer's unmerged feature branch — and the docs repo's `origin/{{base_branch}}`).
+   - Find the spec (`specs/<KEY>-*/spec.md`). It must be approved on `origin/{{base_branch}}`: check with `git -C "{{docs}}" show origin/{{base_branch}}:specs/<folder>/spec.md`.
+     - If it isn't merged yet, there's nothing to amend: switch to that spec's open branch instead and update it with `/spec` and `/tickets` in the PR it's already in. Tell the engineer and stop.
+   - Prepare the amendment branch **yourself** (never ask the engineer to switch branches): stash any unrelated WIP if needed, and create `amend-<KEY>-<short-slug>` from fresh `origin/{{base_branch}}` (`git -C "{{docs}}" switch -c amend-<KEY>-<short-slug> --no-track origin/{{base_branch}}`) — unless already on an amendment branch for this change.
    - Read the spec, its `notes/evidence.md`, every file in its `tickets/` folder, and `{{docs}}/ARCHITECTURE.md`'s **Hard rules** (and **Money** if the spec touches money).
-   - *Done when* the preflight passed and you've read the approved spec and its tickets.
+   - *Done when* the preflight passed, you're on the amendment branch, and you've read the approved spec and its tickets.
 
 2. **Take in the change.** The engineer describes what had to change, in the argument or in reply. Find out, asking only for what's missing:
    - which ticket they were building;
@@ -98,13 +99,18 @@ Read these first and follow them throughout:
 
 9. **Jira.** Leave statuses alone; the PM moves tickets. For each affected ticket that has a Jira issue, write a short comment as `jira.md` says: the contract changed, the spec path and `D-<n>`, and, for a built ticket, that its work must be reopened.
 
-10. **Hand off.** Tell the engineer:
+10. **Commit, push and open/update the PR** following `documents.md` (**Git and PRs**):
+    - Stage only the amended spec, evidence note and ticket files, and commit.
+    - Write `{{workspace}}/.aiwf/pr.md` (`title: "Amend <KEY>: <what changed>"`, `draft: false`) listing Decision `D-<n>`, which spec sections changed, affected tickets (flagging built tickets to reopen), and the code branch that triggered it.
+    - Run `aiwf docs pr {{workspace}}/.aiwf/guard.json`.
+
+11. **Hand off.** Tell the engineer:
     - the Decision, in one line;
     - which spec sections changed;
     - the ticket table: number, repo, status, what changed, and **reopen** on each built ticket;
+    - the branch, commit and **PR link**;
     - any warnings;
     - the Jira steps.
 
     Then the next move:
-    - you commit on this docs branch and push it (Git in `documents.md`); they open a PR titled `Amend <KEY>: <what changed>`;
-    - link that PR from the code PR that needed it. The docs PR merges first, or together with the code PR, never after it.
+    - link that docs PR from the code PR that needed it. The docs PR merges first, or together with the code PR, never after it.

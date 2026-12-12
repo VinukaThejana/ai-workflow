@@ -1,13 +1,18 @@
-//! The `CLAUDE.md` `aiwf sync` writes at the workspace root: what the repos are, where work goes,
-//! and how to read code with the per-repo CodeGraph indexes.
+//! The workspace instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) `aiwf sync` writes at
+//! the workspace root so any coding agent gets the same rules, repos, layers and CodeGraph usage.
 
 use crate::schema::WorkflowConfig;
 use crate::sync::WorkspaceState;
 use anyhow::{Context, Result};
 use std::path::Path;
 
-/// The generated file. Personal notes belong in `CLAUDE.local.md`, which sync never touches.
+/// The generated Claude Code instruction file (kept as a public constant for callers/tests).
 pub const WORKSPACE_DOC: &str = "CLAUDE.md";
+/// Every instruction filename written at the workspace root:
+/// - `AGENTS.md` (cross-agent standard: Codex, Cursor, OpenCode, Antigravity, Copilot…)
+/// - `CLAUDE.md` (Claude Code)
+/// - `GEMINI.md` (Gemini CLI, Antigravity)
+pub const WORKSPACE_DOCS: &[&str] = &["AGENTS.md", "CLAUDE.md", "GEMINI.md"];
 
 const TEMPLATE: &str = include_str!("../../templates/workspace-CLAUDE.md");
 
@@ -45,6 +50,7 @@ pub fn render_workspace_doc(config: &WorkflowConfig, workspace: &Path, docs: &Pa
     TEMPLATE
         .replace("{{project}}", &config.project)
         .replace("{{docs}}", &docs.display().to_string())
+        .replace("{{workspace}}", &workspace.display().to_string())
         .replace("{{synced_at}}", &state.synced_at)
         .replace("{{read_only_note}}", match config.sandbox.enabled {
             true => "The workspace sandbox makes them read-only to you, and blocks git writes and the network.",
@@ -54,9 +60,12 @@ pub fn render_workspace_doc(config: &WorkflowConfig, workspace: &Path, docs: &Pa
         .replace("{{layers_table}}", layers.trim_end())
 }
 
-/// Writes the workspace `CLAUDE.md`.
+/// Writes `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` at the workspace root.
 pub fn write_workspace_doc(config: &WorkflowConfig, workspace: &Path, docs: &Path, state: &WorkspaceState) -> Result<()> {
-    let path = workspace.join(WORKSPACE_DOC);
-    std::fs::write(&path, render_workspace_doc(config, workspace, docs, state))
-        .with_context(|| format!("can't write {}", path.display()))
+    let rendered = render_workspace_doc(config, workspace, docs, state);
+    for filename in WORKSPACE_DOCS {
+        let path = workspace.join(filename);
+        std::fs::write(&path, &rendered).with_context(|| format!("can't write {}", path.display()))?;
+    }
+    Ok(())
 }

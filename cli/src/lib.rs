@@ -6,7 +6,8 @@
 //! - `aiwf validate <docs-repo>`: [`validate`]
 //! - `aiwf sync <docs-repo>`: [`sync`], [`settings`] and [`skills`]
 //! - `aiwf guard <policy>`: [`guard`], run by Claude Code as a PreToolUse hook
-//! - `aiwf docs push <policy>`: [`docs_push`], the agent's one way to push the docs repo
+//! - `aiwf docs <sync|fetch|pull|push|pr|pr-view> <policy>`: [`docs`], workspace sync and docs repo remote/PR commands
+//! - `aiwf repo add …`: [`repo`], safely adds a repo to `aiwf.yaml` and syncs the workspace
 //! - `aiwf doctor [docs-repo]`: [`doctor`]
 //! - `aiwf citations [files]`: [`citations`], cited `repo/path:line` exist in the clones
 //! - `aiwf hash prd|spec …`: [`hashes`], the content hashes specs and tickets pin
@@ -16,6 +17,7 @@
 pub mod body;
 pub mod citations;
 pub mod config;
+pub mod docs;
 pub mod docs_push;
 pub mod doctor;
 pub mod drift;
@@ -29,6 +31,7 @@ pub mod issues;
 pub mod jira;
 pub mod paths;
 pub mod release;
+pub mod repo;
 pub mod schema;
 pub mod settings;
 pub mod skills;

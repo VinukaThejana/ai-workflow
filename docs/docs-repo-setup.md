@@ -80,6 +80,6 @@ Squash merges keep one commit per change; pins are content hashes, so any merge 
 ## Working rules for engineers
 
 - **One branch, one PR per change:** the PRD amendment, its spec and tickets together. Use **PRD first** in its own PR only when the client or PM must sign off the business rules before the spec is written.
-- **Bring the branch up to date with the base branch before running `/spec` or `/tickets`.** The agent can't pull.
+- **Let the agent handle docs git and PRs:** the agent fetches `main`, branches, merges updates, commits, pushes and opens/updates PRs (via `gh`). Make sure `gh auth login` is done on your machine (`aiwf doctor` checks it).
 - **The reviewer judges the decisions,** not the prose. The PR description should list the Decisions (and which changed the agent's recommendation), any hard-rule overrides, the contract changes per layer, and the warnings.
 - **After `aiwf update`,** run `aiwf init` in the docs repo when the changelog says the CI check changed, and commit the refreshed file. Raise `aiwf:` in `aiwf.yaml` when the project needs the newer version.

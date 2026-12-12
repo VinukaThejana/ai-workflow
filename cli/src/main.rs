@@ -1,13 +1,12 @@
 use aiwf::config::{CONFIG_FILE, load_user_config, load_workflow_config, user_config_path};
 use aiwf::release::{Version, install_command, latest_release, latest_release_cached};
 use aiwf::doctor::{Status, run_doctor};
-use aiwf::docs_push::push_docs;
-use aiwf::guard::{GuardPolicy, Verdict, judge};
+use aiwf::docs::{fetch_docs, open_or_update_pr, pull_docs, push_docs, view_pr};
+use aiwf::guard::{GuardPolicy, evaluate_hook_json};
 use aiwf::issues::Level;
 use aiwf::sync::{codegraph_indexer, sync_workspace};
 use aiwf::validate::validate_docs_repo;
 use clap::{Parser, Subcommand};
-use serde::Deserialize;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -82,8 +81,8 @@ The workspace it fills is the `workspace` in that repo's aiwf.yaml (or your pers
         #[arg(default_value = ".", value_name = "DOCS_REPO", help = DOCS_REPO_HELP)]
         docs: PathBuf,
     },
-    /// Claude Code PreToolUse hook: reads the hook JSON on stdin, exits 2 to block a command, and
-    /// approves the workflow's own commands so they run without a prompt.
+    /// Pre-tool hook for Claude Code, Gemini CLI and Antigravity: reads hook JSON on stdin,
+    /// blocks unsafe code-repo/secret/git actions, and approves the workflow's own commands.
     Guard {
         /// The workspace's `.aiwf/guard.json`.
         policy: PathBuf,
@@ -92,6 +91,11 @@ The workspace it fills is the `workspace` in that repo's aiwf.yaml (or your pers
     Docs {
         #[command(subcommand)]
         action: DocsCmd,
+    },
+    /// Safely manage repos declared in `aiwf.yaml` without touching sandbox or deny settings.
+    Repo {
+        #[command(subcommand)]
+        action: RepoCmd,
     },
     /// Check this machine's setup: tools, personal config and, given a docs repo, that
     /// project's config, repo access and workspace. Run inside a docs repo, it checks that
@@ -168,11 +172,127 @@ Examples, from inside the docs repo:
 
 #[derive(Subcommand)]
 enum DocsCmd {
+    /// Sync the workspace's read-only code repos AND fetch the docs repo's remote branches.
+    /// Runs outside the sandbox (`aiwf sync` adds this exact call to `excludedCommands`).
+    Sync {
+        /// The workspace's `.aiwf/guard.json`, which names the docs repo.
+        policy: PathBuf,
+    },
+    /// Fetch all branches from the docs repo's origin, safely fast-forward the base branch, and
+    /// print the docs repo's git status (branch, dirty files, ahead/behind, merged state).
+    Fetch {
+        /// The workspace's `.aiwf/guard.json`, which names the docs repo.
+        policy: PathBuf,
+    },
+    /// Fetch and fast-forward the docs repo's current branch from origin.
+    Pull {
+        /// The workspace's `.aiwf/guard.json`, which names the docs repo.
+        policy: PathBuf,
+    },
     /// Push the docs repo's current branch to origin. Refuses the base branch and never forces.
-    /// The agent's sandbox lets only this exact call reach GitHub (`aiwf sync` sets it up).
     Push {
         /// The workspace's `.aiwf/guard.json`, which names the docs repo.
         policy: PathBuf,
+    },
+    /// Push the docs repo's current branch and create or update its GitHub PR from
+    /// `<workspace>/.aiwf/pr.md`. Refuses the base branch.
+    Pr {
+        /// The workspace's `.aiwf/guard.json`, which names the docs repo.
+        policy: PathBuf,
+    },
+    /// Inspect the current docs branch's GitHub PR (status, CI checks, reviews and comments), or
+    /// list open PRs when on the base branch.
+    PrView {
+        /// The workspace's `.aiwf/guard.json`, which names the docs repo.
+        policy: PathBuf,
+    },
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum VisibilityArg {
+    Private,
+    Internal,
+    Public,
+}
+
+impl From<VisibilityArg> for aiwf::repo::Visibility {
+    fn from(arg: VisibilityArg) -> Self {
+        match arg {
+            VisibilityArg::Private => Self::Private,
+            VisibilityArg::Internal => Self::Internal,
+            VisibilityArg::Public => Self::Public,
+        }
+    }
+}
+
+#[derive(Subcommand)]
+enum RepoCmd {
+    /// Add an existing repo to `aiwf.yaml` (and optionally to existing layers), verify
+    /// reachability, validate the config, and sync the workspace so the new clone is usable.
+    #[command(after_help = "\
+Examples:
+  aiwf repo add git@github.com:org/payments.git --language typescript --role backend --layer api
+  aiwf repo add org/payments --language go --layer api
+  aiwf repo add --docs ~/projects/pandyt/workflow/acme/docs org/payments --branch development")]
+    Add {
+        #[arg(long, default_value = ".", value_name = "DOCS_REPO", help = DOCS_REPO_HELP)]
+        docs: PathBuf,
+        /// SSH URL, HTTPS URL, local path, or GitHub `owner/repo` shorthand.
+        remote: String,
+        /// Workspace folder name (defaults to the repo name from the remote URL).
+        #[arg(long)]
+        name: Option<String>,
+        /// Base branch (auto-detected from the remote's default branch when omitted).
+        #[arg(long)]
+        branch: Option<String>,
+        /// Main language, e.g. typescript, go, dart, rust (shown to the agent).
+        #[arg(long)]
+        language: Option<String>,
+        /// Optional role, e.g. backend, mobile, library (shown to the agent).
+        #[arg(long)]
+        role: Option<String>,
+        /// Existing layer id(s) in `aiwf.yaml` that should also list this repo (repeatable).
+        #[arg(long = "layer")]
+        layers: Vec<String>,
+        /// Update `aiwf.yaml` without running `aiwf sync` afterwards.
+        #[arg(long)]
+        no_sync: bool,
+    },
+    /// Create a new GitHub repo with `gh` (private by default, initialized with a README), add it
+    /// to `aiwf.yaml` (and optionally to existing layers), validate, and sync the workspace.
+    #[command(after_help = "\
+Examples:
+  aiwf repo create org/payments --language typescript --role backend --layer api
+  aiwf repo create --docs ~/projects/pandyt/workflow/acme/docs org/payments --description \"Payments service\" --branch development")]
+    Create {
+        #[arg(long, default_value = ".", value_name = "DOCS_REPO", help = DOCS_REPO_HELP)]
+        docs: PathBuf,
+        /// GitHub `<owner>/<repo>` slug, e.g. `Edine-Services/ting-payments`.
+        slug: String,
+        /// Repository visibility on GitHub.
+        #[arg(long, value_enum, default_value_t = VisibilityArg::Private)]
+        visibility: VisibilityArg,
+        /// Optional single-line GitHub repository description.
+        #[arg(long)]
+        description: Option<String>,
+        /// Workspace folder name (defaults to the repo part of `<owner>/<repo>`).
+        #[arg(long)]
+        name: Option<String>,
+        /// Base branch (defaults to GitHub's created default branch; if different, created on GitHub).
+        #[arg(long)]
+        branch: Option<String>,
+        /// Main language, e.g. typescript, go, dart, rust (shown to the agent).
+        #[arg(long)]
+        language: Option<String>,
+        /// Optional role, e.g. backend, mobile, library (shown to the agent).
+        #[arg(long)]
+        role: Option<String>,
+        /// Existing layer id(s) in `aiwf.yaml` that should also list this repo (repeatable).
+        #[arg(long = "layer")]
+        layers: Vec<String>,
+        /// Create the repo and update `aiwf.yaml` without running `aiwf sync` afterwards.
+        #[arg(long)]
+        no_sync: bool,
     },
 }
 
@@ -232,16 +352,8 @@ fn main() -> ExitCode {
         Cmd::Validate { docs } => validate(&docs),
         Cmd::Sync { docs } => sync(&docs),
         Cmd::Guard { policy } => guard(&policy),
-        Cmd::Docs { action: DocsCmd::Push { policy } } => match read_policy(&policy).map_err(anyhow::Error::msg).and_then(|policy| push_docs(&policy)) {
-            Ok(report) => {
-                println!("{report}");
-                ExitCode::SUCCESS
-            }
-            Err(error) => {
-                eprintln!("error   {error:#}");
-                ExitCode::FAILURE
-            }
-        },
+        Cmd::Docs { action } => docs_cmd(action),
+        Cmd::Repo { action } => repo_cmd(action),
         Cmd::Doctor { docs } => {
             // Inside a docs repo, check that project too.
             let here = Path::new(CONFIG_FILE).is_file().then(|| PathBuf::from("."));
@@ -493,6 +605,106 @@ fn validate(docs: &Path) -> ExitCode {
     if errors > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
+fn repo_cmd(action: RepoCmd) -> ExitCode {
+    let user = match load_user_config(&user_config_path()) {
+        Ok(user) => user,
+        Err(issue) => {
+            eprintln!("error   {issue}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let (verb, result) = match action {
+        RepoCmd::Add { docs, remote, name, branch, language, role, layers, no_sync } => {
+            let request = aiwf::repo::AddRepoRequest { remote, name, branch, language, role, layers, no_sync };
+            ("added", aiwf::repo::add_repo(&docs, &user, &request, &codegraph_indexer))
+        }
+        RepoCmd::Create { docs, slug, visibility, description, name, branch, language, role, layers, no_sync } => {
+            let request = aiwf::repo::CreateRepoRequest {
+                slug,
+                visibility: visibility.into(),
+                description,
+                name,
+                branch,
+                language,
+                role,
+                layers,
+                no_sync,
+            };
+            ("created", aiwf::repo::create_repo(&docs, &user, &request, &codegraph_indexer))
+        }
+    };
+    let outcome = match result {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            eprintln!("error   {error:#}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let role_suffix = outcome.role.as_deref().map_or(String::new(), |r| format!(", role: {r}"));
+    println!(
+        "{verb:<8}{} ({}, branch: {}, language: {}{role_suffix})",
+        outcome.name, outcome.remote, outcome.base_branch, outcome.language
+    );
+    if !outcome.layers.is_empty() {
+        println!("layers  updated {}", outcome.layers.join(", "));
+    }
+    let mut skipped = 0;
+    if let Some(workspace) = &outcome.workspace {
+        println!("\nworkspace {}\n", workspace.display());
+        for result in &outcome.sync_results {
+            let commit = result.commit().map_or("", |commit| &commit[..commit.len().min(10)]);
+            println!("{:<9} {:<28} {commit:<10} {}", result.label(), result.repo, result.note().unwrap_or_default());
+        }
+        skipped = outcome.sync_results.iter().filter(|result| result.is_skipped()).count();
+        println!("\n{} synced, {skipped} skipped", outcome.sync_results.len() - skipped);
+    }
+    println!("\nnext: commit {CONFIG_FILE} on a docs branch and open a PR (`aiwf docs pr`) so the team gets this repo too.");
+    if skipped > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+
+fn docs_cmd(action: DocsCmd) -> ExitCode {
+    let run = |policy_path: &Path, f: fn(&GuardPolicy) -> anyhow::Result<String>| -> ExitCode {
+        match read_policy(policy_path).map_err(anyhow::Error::msg).and_then(|policy| f(&policy)) {
+            Ok(report) => {
+                println!("{report}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("error   {error:#}");
+                ExitCode::FAILURE
+            }
+        }
+    };
+    match action {
+        DocsCmd::Sync { policy } => docs_sync(&policy),
+        DocsCmd::Fetch { policy } => run(&policy, |p| fetch_docs(p).map(|status| status.format())),
+        DocsCmd::Pull { policy } => run(&policy, pull_docs),
+        DocsCmd::Push { policy } => run(&policy, push_docs),
+        DocsCmd::Pr { policy } => run(&policy, open_or_update_pr),
+        DocsCmd::PrView { policy } => run(&policy, view_pr),
+    }
+}
+
+fn docs_sync(policy_path: &Path) -> ExitCode {
+    let policy = match read_policy(policy_path) {
+        Ok(policy) => policy,
+        Err(error) => {
+            eprintln!("error   {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let code = sync(&policy.docs);
+    println!("\ndocs repo ({}):", policy.docs.display());
+    match fetch_docs(&policy) {
+        Ok(status) => println!("{}", status.format()),
+        Err(error) => {
+            eprintln!("warning {error:#}");
+        }
+    }
+    code
+}
+
 fn sync(docs: &Path) -> ExitCode {
     let config = match load_workflow_config(docs) {
         Ok(config) => config,
@@ -531,21 +743,8 @@ fn sync(docs: &Path) -> ExitCode {
     {
         println!("\naiwf {latest} is out (you have {}): run `aiwf update`, then sync again", Version::current());
     }
-    println!("\nnext: cd {} && claude", workspace.display());
+    println!("\nnext: cd {} && <start your agent: claude | gemini | agy | codex>", workspace.display());
     if skipped > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
-}
-
-/// The parts of Claude Code's PreToolUse input the guard reads. Other fields are ignored.
-#[derive(Deserialize)]
-struct HookInput {
-    tool_name: Option<String>,
-    tool_input: Option<ToolInput>,
-    cwd: Option<PathBuf>,
-}
-
-#[derive(Deserialize)]
-struct ToolInput {
-    command: Option<String>,
 }
 
 /// Loads a workspace's `.aiwf/guard.json`.
@@ -556,9 +755,8 @@ fn read_policy(path: &Path) -> Result<GuardPolicy, String> {
         .map_err(|error| format!("can't load policy {} ({error}). Run `aiwf sync`.", path.display()))
 }
 
-/// Exit 2 blocks the tool call and shows the reason to the agent. An approval is printed as the
-/// hook's `allow` decision; Claude Code's deny and ask rules still apply over it. Otherwise it
-/// prints nothing and Claude Code decides. Fails closed on bad input or policy.
+/// Evaluates a pre-tool hook call from Claude Code, Gemini CLI or Antigravity. Fails closed on
+/// unreadable stdin or policy.
 fn guard(policy_path: &Path) -> ExitCode {
     let block = |reason: String| {
         eprintln!("{reason}");
@@ -569,34 +767,19 @@ fn guard(policy_path: &Path) -> ExitCode {
     if let Err(error) = std::io::stdin().read_to_string(&mut stdin) {
         return block(format!("workspace guard: can't read hook input ({error})"));
     }
-    let input: HookInput = match serde_json::from_str(&stdin) {
-        Ok(input) => input,
-        Err(error) => return block(format!("workspace guard: unexpected hook input ({error})")),
-    };
-    let command = input.tool_input.and_then(|tool| tool.command);
-    let (Some("Bash"), Some(command)) = (input.tool_name.as_deref(), command) else {
-        return ExitCode::SUCCESS;
-    };
 
     let policy = match read_policy(policy_path) {
         Ok(policy) => policy,
         Err(error) => return block(format!("workspace guard: {error}")),
     };
 
-    let cwd = input.cwd.unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
-    match judge(&command, &cwd, &policy) {
-        Verdict::Block(reason) => block(reason),
-        Verdict::Approve => {
-            let decision = serde_json::json!({
-                "hookSpecificOutput": {
-                    "hookEventName": "PreToolUse",
-                    "permissionDecision": "allow",
-                    "permissionDecisionReason": "aiwf workflow command",
-                }
-            });
-            println!("{decision}");
-            ExitCode::SUCCESS
-        }
-        Verdict::Defer => ExitCode::SUCCESS,
+    let fallback_cwd = std::env::current_dir().unwrap_or_default();
+    let response = evaluate_hook_json(&stdin, &policy, &fallback_cwd);
+    if let Some(out) = response.stdout {
+        println!("{out}");
     }
+    if let Some(err) = response.stderr {
+        eprintln!("{err}");
+    }
+    ExitCode::from(response.exit_code)
 }

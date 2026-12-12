@@ -43,6 +43,15 @@ pub fn git(args: &[&str], cwd: Option<&Path>) -> GitOutput {
     }
 }
 
+/// Runs git with hooks disabled (`core.hooksPath=/dev/null`), for commands that run outside the
+/// sandbox so nothing in a repo's `.git/hooks` can execute.
+pub fn git_no_hooks(args: &[&str], cwd: Option<&Path>) -> GitOutput {
+    let mut full = Vec::with_capacity(args.len() + 2);
+    full.extend_from_slice(&["-c", "core.hooksPath=/dev/null"]);
+    full.extend_from_slice(args);
+    git(&full, cwd)
+}
+
 /// The first line of `text`, for one-line error summaries.
 pub fn first_line(text: &str) -> &str {
     text.lines().next().unwrap_or_default()

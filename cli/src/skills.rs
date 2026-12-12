@@ -1,17 +1,19 @@
-//! The Claude Code skills `aiwf sync` installs into an agent workspace.
+//! The agent skills `aiwf sync` installs into a workspace.
 //!
 //! Skills are compiled into the binary from `ai-workflow/skills/`, so the binary is all a person
-//! needs, and the skills always match the binary's version. They're written to
-//! `<workspace>/.claude/skills/`, where Claude Code loads them only for sessions started in
-//! that workspace.
+//! needs, and the skills always match the binary's version. They're written to both
+//! `<workspace>/.agents/skills/` (the cross-agent Agent Skills standard: Gemini CLI, Antigravity,
+//! Codex, Cursor, OpenCode…) and `<workspace>/.claude/skills/` (Claude Code).
 
 use crate::schema::{Slug, WorkflowConfig};
 use anyhow::{Context, Result};
 use std::collections::BTreeSet;
 use std::path::Path;
 
-/// Where workspace skills live.
+/// Where Claude Code workspace skills live.
 pub const SKILLS_DIR: &str = ".claude/skills";
+/// Where cross-agent workspace skills live (Gemini CLI, Antigravity, Codex, Cursor, OpenCode…).
+pub const AGENT_SKILLS_DIR: &str = ".agents/skills";
 /// The skills the last sync installed, so later syncs can remove ones dropped from the binary.
 pub const MANIFEST_FILE: &str = ".aiwf/skills.json";
 
@@ -60,6 +62,7 @@ pub const REFERENCE: &[(&str, &str)] = &[
     ("documents.md", include_str!("../../skills/_reference/documents.md")),
     ("question-rounds.md", include_str!("../../skills/_reference/question-rounds.md")),
     ("fresh-review.md", include_str!("../../skills/_reference/fresh-review.md")),
+    ("fresh-reviewer.md", include_str!("../../skills/_agents/fresh-reviewer.md")),
     ("jira.md", include_str!("../../skills/_reference/jira.md")),
     ("branches.md", include_str!("../../skills/_reference/branches.md")),
 ];
@@ -89,12 +92,13 @@ pub struct SkillContext<'a> {
     pub sandboxed: bool,
 }
 
-/// `{{sync_step}}` with the sandbox on: sync writes the clones and reaches GitHub, which the
-/// sandbox forbids, so the engineer runs it.
-const SYNC_BY_ENGINEER: &str = "Ask the engineer to run `aiwf sync`. It must run outside the sandbox, because it writes the clones and reaches GitHub, and the `!` prefix does that:\n\n   ```\n   ! aiwf sync \"{{docs}}\"\n   ```\n\n   Wait for its output.";
+/// `{{sync_step}}` with the sandbox on: `aiwf docs sync` is in `sandbox.excludedCommands` and
+/// auto-approved by the guard, so the agent runs it directly without interrupting the engineer.
+/// Falls back to running `aiwf sync` outside the sandbox only if an org policy blocks it.
+const SYNC_BY_ENGINEER: &str = "Run `aiwf docs sync` yourself with your shell tool (alone, with nothing chained to it; it refreshes both the code clones and the docs repo's remote branches):\n\n   ```\n   aiwf docs sync {{workspace}}/.aiwf/guard.json\n   ```\n\n   If an org-level sandbox policy blocks it, ask the engineer to run `aiwf sync \"{{docs}}\"` outside the sandbox (e.g. `! aiwf sync \"{{docs}}\"` in Claude Code, or in their terminal) and wait for its output.";
 
-/// `{{sync_step}}` with the sandbox off: the agent runs sync itself.
-const SYNC_BY_AGENT: &str = "Run `aiwf sync` yourself with Bash, and wait for it to finish (it fetches every repo, and re-indexes the ones that moved):\n\n   ```\n   aiwf sync \"{{docs}}\"\n   ```";
+/// `{{sync_step}}` with the sandbox off: the agent runs `aiwf docs sync` directly.
+const SYNC_BY_AGENT: &str = "Run `aiwf docs sync` yourself with your shell tool (it refreshes both the code clones and the docs repo's remote branches):\n\n   ```\n   aiwf docs sync {{workspace}}/.aiwf/guard.json\n   ```";
 
 impl SkillContext<'_> {
     /// `template` with every placeholder filled in.
@@ -110,10 +114,25 @@ impl SkillContext<'_> {
     }
 }
 
-/// Writes `skills` into the workspace, replacing earlier copies, and removes skills a previous
-/// sync installed that are no longer shipped. Skills a person added by hand are left alone.
+/// Strips Claude Code–only frontmatter lines (`disable-model-invocation:`) when installing into
+/// `.agents/skills/` so other agents (Gemini CLI, Antigravity, Codex, Cursor…) can activate skills
+/// by slash command or natural language without unknown frontmatter directives.
+fn portable_skill(rendered: &str) -> String {
+    let Some(rest) = rendered.strip_prefix("---\n") else { return rendered.to_owned() };
+    let Some((front, body)) = rest.split_once("\n---\n") else { return rendered.to_owned() };
+    let filtered: Vec<&str> = front
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("disable-model-invocation:"))
+        .collect();
+    format!("---\n{}\n---\n{body}", filtered.join("\n"))
+}
+
+/// Writes `skills` into both `.claude/skills/` and `.agents/skills/`, replacing earlier copies,
+/// and removes skills a previous sync installed that are no longer shipped. Hand-added skills in
+/// either folder are left alone.
 pub fn install_skills(workspace: &Path, skills: &[Skill], context: &SkillContext<'_>) -> Result<()> {
-    let skills_dir = workspace.join(SKILLS_DIR);
+    let claude_dir = workspace.join(SKILLS_DIR);
+    let agents_dir = workspace.join(AGENT_SKILLS_DIR);
     let manifest = workspace.join(MANIFEST_FILE);
 
     let previous: BTreeSet<String> = std::fs::read_to_string(&manifest)
@@ -125,19 +144,29 @@ pub fn install_skills(workspace: &Path, skills: &[Skill], context: &SkillContext
     // Only names that are valid skill ids are ever removed, so an edited manifest can't point
     // outside the skills folder (e.g. "../..").
     for stale in previous.difference(&current).filter(|name| Slug::try_from(name.to_string()).is_ok()) {
-        let dir = skills_dir.join(stale);
-        if dir.is_dir() {
-            std::fs::remove_dir_all(&dir).with_context(|| format!("can't remove stale skill {}", dir.display()))?;
+        for base in [&claude_dir, &agents_dir] {
+            let dir = base.join(stale);
+            if dir.is_dir() {
+                std::fs::remove_dir_all(&dir).with_context(|| format!("can't remove stale skill {}", dir.display()))?;
+            }
         }
     }
 
     for skill in skills {
         for (file, template) in skill.files {
-            let path = skills_dir.join(skill.name).join(file);
-            if let Some(parent) = path.parent() {
+            let rendered = context.render(template);
+            let claude_path = claude_dir.join(skill.name).join(file);
+            if let Some(parent) = claude_path.parent() {
                 std::fs::create_dir_all(parent).with_context(|| format!("can't create {}", parent.display()))?;
             }
-            std::fs::write(&path, context.render(template)).with_context(|| format!("can't write {}", path.display()))?;
+            std::fs::write(&claude_path, &rendered).with_context(|| format!("can't write {}", claude_path.display()))?;
+
+            let agents_path = agents_dir.join(skill.name).join(file);
+            if let Some(parent) = agents_path.parent() {
+                std::fs::create_dir_all(parent).with_context(|| format!("can't create {}", parent.display()))?;
+            }
+            let portable = if *file == "SKILL.md" { portable_skill(&rendered) } else { rendered };
+            std::fs::write(&agents_path, portable).with_context(|| format!("can't write {}", agents_path.display()))?;
         }
     }
 

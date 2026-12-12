@@ -1,21 +1,25 @@
 //! `aiwf guard`: an **advisory** Bash hook. It refuses common commands the workspace forbids (git
 //! writes outside the docs repo, naming protected files, `rm`/`mv`/… into a code repo) with a
-//! message explaining why. In the docs repo the agent may branch, stage and commit; it pushes
-//! through `aiwf docs push` ([`crate::docs_push`]), never `git push`.
+//! message explaining why. In the docs repo the agent may branch, stage, commit, merge and stash
+//! (without dropping); remote and PR operations run through `aiwf docs` ([`crate::docs`]), never
+//! plain `git fetch`/`pull`/`push`.
 //!
 //! It also approves the workflow's own commands (the `aiwf` and `codegraph` reads, read-only git,
-//! the docs repo's branch/stage/commit/push), so the engineer isn't asked about each one. It
-//! approves only a command it fully understands; anything else gets Claude Code's normal prompt.
+//! the docs repo's safe local git and `aiwf docs` calls), so the engineer isn't asked about each
+//! one. It approves only a command it fully understands; anything else gets Claude Code's normal
+//! prompt.
 //!
 //! It is string parsing, so its refusals are easy to get around (`sh -c`, globs, variables,
 //! `cd x && …`). It is not the boundary. The boundary is Claude Code's sandbox, which `aiwf sync`
 //! configures in the workspace settings (see [`crate::settings`]) and the OS enforces.
 
-use crate::paths::resolve;
-use crate::settings::POLICY_FILE;
+use crate::config::CONFIG_FILE;
+use crate::paths::{expand_home, resolve};
+use crate::settings::{DOCS_SUBCOMMANDS, POLICY_FILE, PRIVATE_HOME_PATHS, WRITABLE_IN_REPO};
 use globset::{Glob, GlobMatcher};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -43,12 +47,20 @@ const BRANCH_WRITE_FLAGS: &[&str] = &[
     "-d", "-D", "-m", "-M", "-c", "-C", "-f", "-u", "--delete", "--move", "--copy", "--force",
     "--set-upstream-to", "--unset-upstream", "--edit-description",
 ];
+/// `git branch` flags refused even in the docs repo: force-delete, rename, copy, force or
+/// upstream edits. Safe merged-only delete (`-d` / `--delete`) is allowed in the docs repo.
+const DOCS_BRANCH_REFUSED_FLAGS: &[&str] = &[
+    "-D", "-m", "-M", "-c", "-C", "-f", "-u", "--move", "--copy", "--force",
+    "--set-upstream-to", "--unset-upstream", "--edit-description",
+];
 /// `git branch` flags that put it in list mode, where a bare argument is a pattern or a commit,
 /// never a new branch name.
 const BRANCH_LIST_FLAGS: &[&str] =
     &["-l", "--list", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"];
 /// git subcommands that change only the local docs repo, on top of [`READ_ONLY_GIT`].
-const DOCS_GIT: &[&str] = &["add", "commit", "switch", "branch"];
+const DOCS_GIT: &[&str] = &["add", "commit", "switch", "branch", "merge", "stash"];
+/// `git stash` actions that permanently discard saved work.
+const STASH_REFUSED_ACTIONS: &[&str] = &["drop", "clear"];
 /// `git switch` flags that can throw away work: resetting a branch or discarding changes.
 const SWITCH_DISCARD_FLAGS: &[&str] = &["-C", "--force-create", "-f", "--force", "--discard-changes"];
 const REMOTE_READ_ARGS: &[&str] = &["-v", "--verbose", "get-url", "show"];
@@ -154,14 +166,23 @@ fn check_git(words: &[String], cwd: &Path, policy: &GuardPolicy) -> Option<Strin
     let (sub, args) = (call.sub, call.args);
 
     if call.in_docs(policy) {
+        let policy_path = policy.workspace.join(POLICY_FILE);
         return docs_git_refused(sub, args).then(|| match sub {
+            "fetch" => format!(
+                "git fetch is blocked: fetch the docs repo with `aiwf docs fetch {}`.",
+                policy_path.display()
+            ),
+            "pull" => format!(
+                "git pull is blocked: pull the docs repo's current branch with `aiwf docs pull {}`.",
+                policy_path.display()
+            ),
             "push" => format!(
                 "git push is blocked: push the docs repo's current branch with `aiwf docs push {}`.",
-                policy.workspace.join(POLICY_FILE).display()
+                policy_path.display()
             ),
             _ => format!(
-                "git {sub} is blocked: in the docs repo the agent may only branch, stage and commit, besides \
-                 read-only git. Ask the engineer to run it."
+                "git {sub} is blocked: in the docs repo the agent may only branch (including safe `-d`), \
+                 stage, commit, merge and stash (without dropping), besides read-only git. Ask the engineer to run it."
             ),
         });
     }
@@ -178,13 +199,31 @@ fn read_only_refused(sub: &str, args: &[String]) -> bool {
         || (sub == "config" && !args.iter().any(|arg| has(CONFIG_READ_FLAGS, arg)))
 }
 
-/// Whether `git <sub> <args>` is refused in the docs repo. Staging, committing, switching and
-/// new branches are allowed; anything that discards work, rewrites a branch or talks to a remote
-/// is not.
+/// Whether `arg` matches a flag in `refused`, including clustered short flags (e.g. `-df` for `-f`).
+fn has_refused_flag(arg: &str, refused: &[&str]) -> bool {
+    let head = arg.split('=').next().unwrap_or(arg);
+    if refused.contains(&head) {
+        return true;
+    }
+    if let Some(cluster) = head.strip_prefix('-').filter(|rest| !rest.is_empty() && !rest.starts_with('-')) {
+        return cluster
+            .chars()
+            .any(|ch| refused.iter().any(|flag| flag.len() == 2 && flag.starts_with('-') && flag.ends_with(ch)));
+    }
+    false
+}
+
+/// Whether `git <sub> <args>` is refused in the docs repo. Staging, committing, switching,
+/// creating/safe-deleting merged branches, merging and non-destructive stashing are allowed;
+/// anything that discards work, rewrites history or talks to a remote is not.
 fn docs_git_refused(sub: &str, args: &[String]) -> bool {
     match sub {
-        "switch" => args.iter().any(|arg| SWITCH_DISCARD_FLAGS.contains(&arg.split('=').next().unwrap_or(arg))),
-        "branch" => args.iter().any(|arg| BRANCH_WRITE_FLAGS.contains(&arg.as_str())),
+        "switch" => args.iter().any(|arg| has_refused_flag(arg, SWITCH_DISCARD_FLAGS)),
+        "branch" => args.iter().any(|arg| has_refused_flag(arg, DOCS_BRANCH_REFUSED_FLAGS)),
+        "stash" => args
+            .iter()
+            .find(|arg| !arg.starts_with('-'))
+            .is_some_and(|action| STASH_REFUSED_ACTIONS.contains(&action.as_str())),
         _ if DOCS_GIT.contains(&sub) => false,
         _ => read_only_refused(sub, args),
     }
@@ -251,7 +290,11 @@ fn approved(words: &[String], cwd: &Path, policy: &GuardPolicy) -> bool {
             Some(sub) if AIWF_APPROVED.contains(&sub) => true,
             // Jira writes are seen by the client: only reads are approved.
             Some("jira") => first_operand(&args[1..], &["--docs"]) == Some("show"),
-            Some("docs") => args[1..] == ["push".to_owned(), policy.workspace.join(POLICY_FILE).display().to_string()],
+            Some("docs") => {
+                args.len() == 3
+                    && DOCS_SUBCOMMANDS.contains(&args[1].as_str())
+                    && args[2] == policy.workspace.join(POLICY_FILE).display().to_string()
+            }
             _ => false,
         },
         "codegraph" => sub.is_some_and(|sub| CODEGRAPH_APPROVED.contains(&sub)),
@@ -330,6 +373,261 @@ fn plain_words(segment: &str) -> Option<Vec<String>> {
     }
     let assignment = words.first().is_some_and(|word| ASSIGNMENT.is_match(word));
     (!words.is_empty() && !assignment).then_some(words)
+}
+
+/// Checks whether reading `raw_path` from `cwd` is blocked by `policy.deny` or private home paths.
+pub fn check_read_path(raw_path: &str, cwd: &Path, policy: &GuardPolicy) -> Option<String> {
+    let target = resolve(cwd, &expand_home(raw_path));
+    for private in PRIVATE_HOME_PATHS {
+        let dir = expand_home(private);
+        if target.starts_with(&dir) {
+            return Some(format!("'{raw_path}' is inside private path {private}, which stays out of the agent's context."));
+        }
+    }
+    let deny: Vec<GlobMatcher> = policy
+        .deny
+        .iter()
+        .filter_map(|pattern| Glob::new(pattern.rsplit('/').next().unwrap_or(pattern)).ok())
+        .map(|glob| glob.compile_matcher())
+        .collect();
+    if let Some(name) = target.file_name().and_then(|n| n.to_str())
+        && deny.iter().any(|glob| glob.is_match(name))
+    {
+        return Some(format!(
+            "'{raw_path}' matches a protected path ({}). Secrets and dumps stay out of the agent's context.",
+            policy.deny.join(", ")
+        ));
+    }
+    None
+}
+
+/// Checks whether writing or editing `raw_path` from `cwd` is blocked (code repos except
+/// `.codegraph/`, protected workspace/docs files, or paths outside workspace and docs).
+pub fn check_write_path(raw_path: &str, cwd: &Path, policy: &GuardPolicy) -> Option<String> {
+    let target = resolve(cwd, &expand_home(raw_path));
+
+    for repo in &policy.code_repos {
+        if target.starts_with(repo) {
+            let writable = WRITABLE_IN_REPO.iter().any(|allowed| target.starts_with(repo.join(allowed)));
+            if !writable {
+                let repo_name = repo.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+                return Some(format!("'{raw_path}' is inside the read-only code repo {repo_name}."));
+            }
+        }
+    }
+
+    let protected_exact = [
+        policy.workspace.join(".aiwf/guard.json"),
+        policy.workspace.join(".aiwf/state.json"),
+        policy.workspace.join(".aiwf/skills.json"),
+        policy.workspace.join("CLAUDE.md"),
+        policy.workspace.join("GEMINI.md"),
+        policy.workspace.join("AGENTS.md"),
+        policy.docs.join(CONFIG_FILE),
+        policy.docs.join(".git/config"),
+    ];
+    for protected in &protected_exact {
+        if target == *protected {
+            return Some(format!("'{raw_path}' is managed by aiwf and write-locked."));
+        }
+    }
+
+    let protected_dirs = [
+        policy.workspace.join(".aiwf/reference"),
+        policy.workspace.join(".claude"),
+        policy.workspace.join(".gemini"),
+        policy.workspace.join(".agents"),
+        policy.docs.join(".git/hooks"),
+    ];
+    for dir in &protected_dirs {
+        if target.starts_with(dir) {
+            return Some(format!("'{raw_path}' is inside a folder managed by aiwf and write-locked."));
+        }
+    }
+
+    if !target.starts_with(&policy.docs) && !target.starts_with(&policy.workspace) {
+        return Some(format!(
+            "'{raw_path}' is outside the docs repo ({}) and workspace ({}).",
+            policy.docs.display(),
+            policy.workspace.display()
+        ));
+    }
+
+    None
+}
+
+/// Protocol spoken by the calling agent's pre-tool hook.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HookProtocol {
+    ClaudeCode,
+    GeminiCli,
+    Antigravity,
+}
+
+/// Complete response from `aiwf guard` for any supported agent hook protocol.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HookResponse {
+    pub exit_code: u8,
+    pub stdout: Option<String>,
+    pub stderr: Option<String>,
+}
+
+/// Evaluates a pre-tool hook JSON payload from Claude Code (`PreToolUse`), Gemini CLI
+/// (`BeforeTool`) or Antigravity (`PreToolUse` in `.agents/hooks.json`).
+pub fn evaluate_hook_json(stdin: &str, policy: &GuardPolicy, fallback_cwd: &Path) -> HookResponse {
+    let value: Value = match serde_json::from_str(stdin) {
+        Ok(value) => value,
+        Err(error) => {
+            return HookResponse {
+                exit_code: 2,
+                stdout: None,
+                stderr: Some(format!("workspace guard: unexpected hook input ({error})")),
+            };
+        }
+    };
+
+    let protocol = if value.get("toolCall").is_some() || value.get("hookEventName").is_some() {
+        HookProtocol::Antigravity
+    } else if value.get("hook_event_name").and_then(Value::as_str) == Some("BeforeTool") {
+        HookProtocol::GeminiCli
+    } else {
+        HookProtocol::ClaudeCode
+    };
+
+    let cwd = value
+        .get("cwd")
+        .and_then(Value::as_str)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| fallback_cwd.to_path_buf());
+
+    let verdict = match protocol {
+        HookProtocol::ClaudeCode => {
+            let tool = value.get("tool_name").and_then(Value::as_str);
+            let cmd = value.pointer("/tool_input/command").and_then(Value::as_str);
+            match (tool, cmd) {
+                (Some("Bash"), Some(command)) => judge(command, &cwd, policy),
+                _ => Verdict::Defer,
+            }
+        }
+        HookProtocol::GeminiCli => {
+            let tool = value.get("tool_name").and_then(Value::as_str);
+            let input = value.get("tool_input");
+            match tool {
+                Some("run_shell_command") => match input.and_then(|v| v.get("command")).and_then(Value::as_str) {
+                    Some(command) => judge(command, &cwd, policy),
+                    None => Verdict::Defer,
+                },
+                Some("write_file" | "replace") => judge_file_write(
+                    input.and_then(|v| v.get("file_path").or_else(|| v.get("path"))).and_then(Value::as_str),
+                    &cwd,
+                    policy,
+                ),
+                Some("read_file") => judge_file_read(
+                    input.and_then(|v| v.get("file_path").or_else(|| v.get("path"))).and_then(Value::as_str),
+                    &cwd,
+                    policy,
+                ),
+                _ => Verdict::Defer,
+            }
+        }
+        HookProtocol::Antigravity => {
+            let tool = value.pointer("/toolCall/name").and_then(Value::as_str);
+            let args = value.pointer("/toolCall/args");
+            match tool {
+                Some("run_command") => match args.and_then(|v| v.get("CommandLine")).and_then(Value::as_str) {
+                    Some(command) => judge(command, &cwd, policy),
+                    None => Verdict::Defer,
+                },
+                Some("write_file" | "edit_file") => judge_file_write(
+                    args.and_then(|v| v.get("Path")).and_then(Value::as_str),
+                    &cwd,
+                    policy,
+                ),
+                Some("read_file") => judge_file_read(
+                    args.and_then(|v| v.get("Path")).and_then(Value::as_str),
+                    &cwd,
+                    policy,
+                ),
+                _ => Verdict::Defer,
+            }
+        }
+    };
+
+    format_hook_response(protocol, verdict)
+}
+
+fn judge_file_read(path: Option<&str>, cwd: &Path, policy: &GuardPolicy) -> Verdict {
+    let Some(path) = path else { return Verdict::Defer };
+    match check_read_path(path, cwd, policy) {
+        Some(reason) => Verdict::Block(reason),
+        None => Verdict::Approve,
+    }
+}
+
+fn judge_file_write(path: Option<&str>, cwd: &Path, policy: &GuardPolicy) -> Verdict {
+    let Some(path) = path else { return Verdict::Defer };
+    if let Some(reason) = check_write_path(path, cwd, policy) {
+        return Verdict::Block(reason);
+    }
+    let resolved = resolve(cwd, &expand_home(path));
+    if resolved.starts_with(&policy.docs) || resolved == policy.workspace.join(crate::docs::PR_DRAFT_FILE) {
+        Verdict::Approve
+    } else {
+        Verdict::Defer
+    }
+}
+
+fn format_hook_response(protocol: HookProtocol, verdict: Verdict) -> HookResponse {
+    match (protocol, verdict) {
+        (HookProtocol::ClaudeCode, Verdict::Block(reason)) => {
+            HookResponse { exit_code: 2, stdout: None, stderr: Some(reason) }
+        }
+        (HookProtocol::ClaudeCode, Verdict::Approve) => HookResponse {
+            exit_code: 0,
+            stdout: Some(
+                json!({
+                    "hookSpecificOutput": {
+                        "hookEventName": "PreToolUse",
+                        "permissionDecision": "allow",
+                        "permissionDecisionReason": "aiwf workflow command",
+                    }
+                })
+                .to_string(),
+            ),
+            stderr: None,
+        },
+        (HookProtocol::ClaudeCode, Verdict::Defer) => HookResponse { exit_code: 0, stdout: None, stderr: None },
+
+        (HookProtocol::GeminiCli, Verdict::Block(reason)) => HookResponse {
+            exit_code: 0,
+            stdout: Some(json!({ "decision": "deny", "reason": reason }).to_string()),
+            stderr: None,
+        },
+        (HookProtocol::GeminiCli, Verdict::Approve) => HookResponse {
+            exit_code: 0,
+            stdout: Some(json!({ "decision": "allow" }).to_string()),
+            stderr: None,
+        },
+        (HookProtocol::GeminiCli, Verdict::Defer) => {
+            HookResponse { exit_code: 0, stdout: Some("{}".to_owned()), stderr: None }
+        }
+
+        (HookProtocol::Antigravity, Verdict::Block(reason)) => HookResponse {
+            exit_code: 0,
+            stdout: Some(json!({ "decision": "deny", "reason": reason }).to_string()),
+            stderr: None,
+        },
+        (HookProtocol::Antigravity, Verdict::Approve) => HookResponse {
+            exit_code: 0,
+            stdout: Some(json!({ "decision": "allow", "reason": "aiwf workflow command" }).to_string()),
+            stderr: None,
+        },
+        (HookProtocol::Antigravity, Verdict::Defer) => HookResponse {
+            exit_code: 0,
+            stdout: Some(json!({ "decision": "ask" }).to_string()),
+            stderr: None,
+        },
+    }
 }
 
 /// Splits one simple command into words, dropping quotes and leading `VAR=value` assignments.
