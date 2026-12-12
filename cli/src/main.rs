@@ -2,12 +2,11 @@ use aiwf::config::{CONFIG_FILE, load_user_config, load_workflow_config, user_con
 use aiwf::release::{Version, install_command, latest_release, latest_release_cached};
 use aiwf::doctor::{Status, run_doctor};
 use aiwf::docs::{fetch_docs, open_or_update_pr, pull_docs, push_docs, view_pr};
-use aiwf::guard::{GuardPolicy, Verdict, judge};
+use aiwf::guard::{GuardPolicy, evaluate_hook_json};
 use aiwf::issues::Level;
 use aiwf::sync::{codegraph_indexer, sync_workspace};
 use aiwf::validate::validate_docs_repo;
 use clap::{Parser, Subcommand};
-use serde::Deserialize;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -82,8 +81,8 @@ The workspace it fills is the `workspace` in that repo's aiwf.yaml (or your pers
         #[arg(default_value = ".", value_name = "DOCS_REPO", help = DOCS_REPO_HELP)]
         docs: PathBuf,
     },
-    /// Claude Code PreToolUse hook: reads the hook JSON on stdin, exits 2 to block a command, and
-    /// approves the workflow's own commands so they run without a prompt.
+    /// Pre-tool hook for Claude Code, Gemini CLI and Antigravity: reads hook JSON on stdin,
+    /// blocks unsafe code-repo/secret/git actions, and approves the workflow's own commands.
     Guard {
         /// The workspace's `.aiwf/guard.json`.
         policy: PathBuf,
@@ -744,21 +743,8 @@ fn sync(docs: &Path) -> ExitCode {
     {
         println!("\naiwf {latest} is out (you have {}): run `aiwf update`, then sync again", Version::current());
     }
-    println!("\nnext: cd {} && claude", workspace.display());
+    println!("\nnext: cd {} && <start your agent: claude | gemini | agy | codex>", workspace.display());
     if skipped > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
-}
-
-/// The parts of Claude Code's PreToolUse input the guard reads. Other fields are ignored.
-#[derive(Deserialize)]
-struct HookInput {
-    tool_name: Option<String>,
-    tool_input: Option<ToolInput>,
-    cwd: Option<PathBuf>,
-}
-
-#[derive(Deserialize)]
-struct ToolInput {
-    command: Option<String>,
 }
 
 /// Loads a workspace's `.aiwf/guard.json`.
@@ -769,9 +755,8 @@ fn read_policy(path: &Path) -> Result<GuardPolicy, String> {
         .map_err(|error| format!("can't load policy {} ({error}). Run `aiwf sync`.", path.display()))
 }
 
-/// Exit 2 blocks the tool call and shows the reason to the agent. An approval is printed as the
-/// hook's `allow` decision; Claude Code's deny and ask rules still apply over it. Otherwise it
-/// prints nothing and Claude Code decides. Fails closed on bad input or policy.
+/// Evaluates a pre-tool hook call from Claude Code, Gemini CLI or Antigravity. Fails closed on
+/// unreadable stdin or policy.
 fn guard(policy_path: &Path) -> ExitCode {
     let block = |reason: String| {
         eprintln!("{reason}");
@@ -782,34 +767,19 @@ fn guard(policy_path: &Path) -> ExitCode {
     if let Err(error) = std::io::stdin().read_to_string(&mut stdin) {
         return block(format!("workspace guard: can't read hook input ({error})"));
     }
-    let input: HookInput = match serde_json::from_str(&stdin) {
-        Ok(input) => input,
-        Err(error) => return block(format!("workspace guard: unexpected hook input ({error})")),
-    };
-    let command = input.tool_input.and_then(|tool| tool.command);
-    let (Some("Bash"), Some(command)) = (input.tool_name.as_deref(), command) else {
-        return ExitCode::SUCCESS;
-    };
 
     let policy = match read_policy(policy_path) {
         Ok(policy) => policy,
         Err(error) => return block(format!("workspace guard: {error}")),
     };
 
-    let cwd = input.cwd.unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
-    match judge(&command, &cwd, &policy) {
-        Verdict::Block(reason) => block(reason),
-        Verdict::Approve => {
-            let decision = serde_json::json!({
-                "hookSpecificOutput": {
-                    "hookEventName": "PreToolUse",
-                    "permissionDecision": "allow",
-                    "permissionDecisionReason": "aiwf workflow command",
-                }
-            });
-            println!("{decision}");
-            ExitCode::SUCCESS
-        }
-        Verdict::Defer => ExitCode::SUCCESS,
+    let fallback_cwd = std::env::current_dir().unwrap_or_default();
+    let response = evaluate_hook_json(&stdin, &policy, &fallback_cwd);
+    if let Some(out) = response.stdout {
+        println!("{out}");
     }
+    if let Some(err) = response.stderr {
+        eprintln!("{err}");
+    }
+    ExitCode::from(response.exit_code)
 }

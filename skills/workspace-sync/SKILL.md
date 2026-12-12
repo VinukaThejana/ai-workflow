@@ -16,4 +16,4 @@ The code repos in this workspace are read-only clones used only for context. `ai
 
 If `aiwf` isn't found, ask the engineer to install it (the README's **Manual setup**) and stop.
 
-If sync says a newer aiwf is out, or stops with "this project needs aiwf X or newer", tell the engineer to run `! aiwf update` and then sync again: the skills they're running come from their installed aiwf.
+If sync says a newer aiwf is out, or stops with "this project needs aiwf X or newer", tell the engineer to run `aiwf update` (in their terminal, or `! aiwf update` in Claude Code) and then sync again: the skills they're running come from their installed aiwf.

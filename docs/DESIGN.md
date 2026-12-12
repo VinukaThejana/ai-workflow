@@ -2,7 +2,7 @@
 
 Status: revision 4, 2026-11-05: as built after the five-reviewer review (A: sandbox and git safety; B: skill fixes; C1–C6: tiers, in-tree approval with hash pins, scoped questions, architecture map split, docs-repo setup, evidence checks). Owner: Vinuka Kodituwakku.
 
-Turns a business requirement or bug into an approved **PRD**, then a technical **spec**, then clear, independently testable **tickets** a PM can assign. It's delivered as one Rust binary, `aiwf`, that works for any Pandyt project. Its Claude Code skills appear only inside a project's agent workspace. Ting (client Edine, GitHub `Edine-Services`) is the first project.
+Turns a business requirement or bug into an approved **PRD**, then a technical **spec**, then clear, independently testable **tickets** a PM can assign. It's delivered as one Rust binary, `aiwf`, that works for any Pandyt project and any coding agent (Claude Code, Gemini CLI, Antigravity, Codex, Cursor, OpenCode…). Its skills appear only inside a project's agent workspace. Ting (client Edine, GitHub `Edine-Services`) is the first project.
 
 ## Principles
 
@@ -184,15 +184,15 @@ The docs repo can live anywhere. Every command takes its path.
   - It indexes with CodeGraph: `init` on first clone, `sync` when HEAD moved, and a retry for any clone with no index. `/.codegraph/` is appended to each clone's `.git/info/exclude`.
   - It records synced repos (branch, commit) and skipped repos (reason) in `.aiwf/state.json`.
 - **Sync also rewrites these files** on every run, after the repos:
-  - **`CLAUDE.md`:** tier routing, read-only rules, the docs repo's path, `codegraph explore -p <repo>` usage, and the repo and layer tables.
-  - **`.claude/settings.json`:** the **sandbox** is the boundary, enforced by the OS for Bash and its children (bubblewrap and socat on Linux, Seatbelt on macOS):
+  - **`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`:** tier routing, read-only rules, docs repo git/PR ownership, missing-repo handling, `codegraph explore -p <repo>` usage, and the repo and layer tables.
+  - **`.claude/settings.json`, `.gemini/settings.json`, `.agents/hooks.json`:** Claude Code gets the OS-enforced **sandbox** (bubblewrap and socat on Linux, Seatbelt on macOS), and all three get the multi-agent `aiwf guard` pre-tool hook (covering shell commands, plus file read/write path checks in Gemini CLI and Antigravity):
     - writes are allowed in the workspace and docs repo, but not to any code repo entry except `.codegraph/`, and not to anything sync owns (`.aiwf/`, `.claude/`, `CLAUDE.md`, `aiwf.yaml`);
     - reads are denied for secret files found in the clones, and for `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh` and `~/.config/aiwf`;
     - network is allowed only to Jira, when enabled;
     - there's no unsandboxed fallback and no bypass mode, except the six exact `aiwf docs <sync|fetch|pull|push|pr|pr-view> <policy>` commands (which trust only write-locked config/policy and run git with hooks off).
 
     Permission deny rules repeat these limits for Claude's Read and Edit tools (and keep `.codegraph/` writable, since Claude Code adds Edit denials to the sandbox's). The `aiwf guard` hook is **advisory only** and auto-approves the workflow's own commands, including safe local docs git (`switch`, `branch -d`, `add`, `commit`, `merge`, non-destructive `stash`) and the six `aiwf docs` calls. Skills run `/workspace-sync` (`aiwf docs sync <policy>`) directly at the start of every session, syncing both code clones and the docs repo's remote branches.
-  - **`.claude/skills/`** and **`.claude/agents/`:** the skills and the `fresh-reviewer` agent. Sync removes skills it installed earlier that are no longer shipped, and never touches hand-added ones.
+  - **`.agents/skills/`**, **`.claude/skills/`**, and **`.claude/agents/`:** the skills (portable cross-agent copy + Claude Code copy) and the `fresh-reviewer` agent (also in `.aiwf/reference/fresh-reviewer.md`). Sync removes skills it installed earlier that are no longer shipped, and never touches hand-added ones.
   - **`.aiwf/reference/`:** the shared reference. When Jira is off, it gets the Jira-off variant of `jira.md`.
 - Personal notes go in `CLAUDE.local.md`, which sync never touches.
 

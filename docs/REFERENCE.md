@@ -17,7 +17,7 @@ aiwf hash prd <area> [BR-n…]              # requirement hashes, as the `brs:` 
 aiwf hash spec <SPEC>                     # a spec's body hash, for its tickets' `specHash`
 aiwf citations [files…]                   # every cited `repo/path[:line]` exists in the clones; warns when a mapped file changed
 aiwf drift <SPEC>                         # how far the repos a spec pins have moved; which cited files changed
-aiwf guard <policy>                       # Claude Code PreToolUse hook, written into the workspace by sync (advisory)
+aiwf guard <policy>                       # Pre-tool hook for Claude Code, Gemini CLI and Antigravity, written into the workspace by sync
 aiwf docs <subcommand> <policy>           # sync, fetch, pull, push, pr, pr-view for the agent (runs outside the sandbox)
 aiwf repo add [--docs DOCS_REPO] <remote> # safely add a repo to aiwf.yaml (and layers), validate, and sync
 aiwf repo create [--docs DOCS_REPO] <owner/repo> # create a new GitHub repo (private by default) via gh, add to aiwf.yaml, and sync
@@ -106,9 +106,15 @@ To keep a project's workspace somewhere other than the shared default, add `work
 
 The longest matching `from` wins. `aiwf sync` clones from the rewritten URL, and it accepts an existing clone whose `origin` is either the rewritten or the canonical URL, so git's own `url.<…>.insteadOf` keeps working too. A starter is in `templates/user-config.yaml`.
 
-## Workspace safety
+## Workspace safety (multi-agent)
 
-Each sync rewrites `<workspace>/.claude/settings.json` from `aiwf.yaml`. The boundary is **Claude Code's sandbox**, which the OS enforces for Bash and every process it starts. It's bubblewrap and socat on Linux, and Seatbelt on macOS.
+Each sync writes safety configuration for all supported agents from `aiwf.yaml`:
+- **`.claude/settings.json`** (Claude Code): OS-enforced **sandbox** (bubblewrap and socat on Linux, Seatbelt on macOS) + `permissions.deny` + `PreToolUse` hook (`aiwf guard`).
+- **`.gemini/settings.json`** (Gemini CLI): `BeforeTool` hook (`aiwf guard`) covering shell commands (`run_shell_command`) and file reads/writes (`read_file`, `write_file`, `replace`).
+- **`.agents/hooks.json`** (Antigravity): `PreToolUse` hook (`aiwf guard`) covering shell commands (`run_command`) and file reads/writes (`read_file`, `write_file`, `edit_file`).
+- **`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`** (all agents): read-only rules, docs repo ownership, and CodeGraph usage.
+
+Inside Claude Code's OS sandbox:
 
 - **Writes:** only the workspace and the docs repo. Within them, nothing in a code repo except its `.codegraph/` index (CodeGraph writes even to answer a query), and nothing sync owns: `.aiwf/` state and policy, `.claude/`, `CLAUDE.md`, `aiwf.yaml`. Each repo's entries are listed one by one and refreshed on every sync, and the Edit permission rules use the same list: Claude Code adds Edit denials to the sandbox's, so one rule over a whole repo would make the index read-only too. The cost is that a *new* top-level file in a repo isn't covered until the next sync. Existing files always stay read-only.
 - **Reads:** not the secret files sync finds in the clones (the `deny` patterns, expanded into real paths), and not `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh` or `~/.config/aiwf`.
@@ -120,7 +126,7 @@ Each sync rewrites `<workspace>/.claude/settings.json` from `aiwf.yaml`. The bou
 
 **Approvals.** The guard also approves the workflow's own commands, so they run without a prompt with the sandbox on or off: `aiwf validate`, `hash`, `citations`, `drift`, `sync`, `jira … show` and the six exact `aiwf docs <sync|fetch|pull|push|pr|pr-view> <policy>` calls; `codegraph explore`, `node`, `callers` and `impact`; and any git call the guard allows (read-only git, and the docs repo's safe local git). It approves only when every part is one of these, joined by `&&`, with no `-c` or other git global option but `-C`, no `--output`, `-O`, `--ext-diff` or `--textconv`, no leading `VAR=value`, and nothing outside quotes that pipes, redirects, substitutes or chains (`|`, `;`, `&`, `>`, `<`, `$`, backticks, parentheses, backslashes). Anything else gets Claude Code's normal prompt; Jira writes always do, because the client sees them. Claude Code's deny and ask rules apply over an approval.
 
-Permission deny rules repeat the read and edit limits for Claude's own Read and Edit tools, which the sandbox doesn't cover. `aiwf guard`, the Bash hook, is **advisory**: it explains common refusals early, but it's string parsing, not a boundary.
+Permission deny rules repeat the read and edit limits for Claude's own Read and Edit tools, which the sandbox doesn't cover. `aiwf guard` auto-detects Claude Code (`PreToolUse`), Gemini CLI (`BeforeTool`) and Antigravity (`PreToolUse` camelCase) payloads on stdin: in Gemini CLI and Antigravity it enforces the same secret-read and code-repo/protected-file write blocks on file tools too, while remaining advisory string-parsing for shell commands (Claude Code's OS sandbox is the OS-level boundary).
 
 **Switching it off:** `sandbox: { enabled: false }` in a project's `aiwf.yaml` makes sync write `"sandbox": { "enabled": false }`. The permission rules and the guard hook stay, and `aiwf doctor` warns. A personal `.claude/settings.local.json` in the workspace overrides what sync writes, so check it when the sandbox isn't in the state you expect.
 
@@ -146,11 +152,11 @@ Shared reference the skills follow (document conventions and size tiers, questio
 
 **Jira** is off for Ting (`jira.enabled: false`): sync installs a Jira-off `jira.md`, so the skills take pasted ticket text, use `DRAFT-n` keys when there's no ticket, write tickets as markdown in the spec folder, and end each session with a **Jira to-do** list for the engineer. `aiwf jira` refuses to run. When enabled, every Jira write goes through `aiwf jira`, acting as the engineer (`jira.email` plus `$AIWF_JIRA_TOKEN`), and the skills show each write's exact text first.
 
-Skill sources live in `skills/<name>/` and are compiled into `aiwf` (`cli/src/skills.rs` lists them). Each sync writes them to `<workspace>/.claude/skills/`, fills in `{{project}}`, `{{docs}}`, `{{workspace}}`, `{{base_branch}}` and `{{clarification_status}}`, and removes skills a previous sync installed that this binary no longer ships (recorded in `.aiwf/skills.json`). Skills someone added by hand are never touched. To change a skill, edit `skills/`, rebuild, and sync.
+Skill sources live in `skills/<name>/` and are compiled into `aiwf` (`cli/src/skills.rs` lists them). Each sync writes them to both `<workspace>/.agents/skills/` (cross-agent standard for Gemini CLI, Antigravity, Codex, Cursor, OpenCode…, with Claude-only `disable-model-invocation:` stripped) and `<workspace>/.claude/skills/` (Claude Code), fills in `{{project}}`, `{{docs}}`, `{{workspace}}`, `{{base_branch}}`, `{{clarification_status}}` and `{{sync_step}}`, and removes skills a previous sync installed that this binary no longer ships (recorded in `.aiwf/skills.json`). Hand-added skills in either folder are never touched. The `fresh-reviewer` prompt is written to both `<workspace>/.aiwf/reference/fresh-reviewer.md` (for any agent) and `<workspace>/.claude/agents/fresh-reviewer.md` (for Claude Code). To change a skill, edit `skills/`, rebuild, and sync.
 
-## Workspace CLAUDE.md
+## Workspace instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`)
 
-Each sync also writes `<workspace>/CLAUDE.md`, rendered from `templates/workspace-CLAUDE.md`. It tells the agent:
+Each sync writes identical instructions to `<workspace>/AGENTS.md`, `<workspace>/CLAUDE.md` and `<workspace>/GEMINI.md`, rendered from `templates/workspace-CLAUDE.md`. They tell the agent:
 
 - which path (tier) a change takes;
 - the repos are read-only context, and the docs repo is the only place it writes;

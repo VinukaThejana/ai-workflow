@@ -1,4 +1,8 @@
-//! The Claude Code settings `aiwf sync` writes into an agent workspace.
+//! The agent settings and hooks `aiwf sync` writes into a workspace:
+//! - `.claude/settings.json` (Claude Code: OS sandbox, permission denials, `PreToolUse` hook)
+//! - `.gemini/settings.json` (Gemini CLI: `BeforeTool` hook backed by `aiwf guard`)
+//! - `.agents/hooks.json` (Antigravity: `PreToolUse` hook backed by `aiwf guard`)
+//! - `.aiwf/guard.json` (shared guard policy read by `aiwf guard` and `aiwf docs`)
 
 use crate::config::CONFIG_FILE;
 use crate::guard::GuardPolicy;
@@ -10,6 +14,10 @@ use std::path::{Path, PathBuf};
 
 /// Where the workspace's Claude Code settings live.
 pub const SETTINGS_FILE: &str = ".claude/settings.json";
+/// Where the workspace's Gemini CLI settings live.
+pub const GEMINI_SETTINGS_FILE: &str = ".gemini/settings.json";
+/// Where the workspace's Antigravity hooks live.
+pub const ANTIGRAVITY_HOOKS_FILE: &str = ".agents/hooks.json";
 /// Where the guard reads its policy from.
 pub const POLICY_FILE: &str = ".aiwf/guard.json";
 
@@ -68,7 +76,11 @@ pub fn workspace_settings(
         workspace.join(".aiwf/skills.json"),
         workspace.join(".aiwf/reference/**"),
         workspace.join(".claude/**"),
+        workspace.join(".gemini/**"),
+        workspace.join(".agents/**"),
         workspace.join("CLAUDE.md"),
+        workspace.join("GEMINI.md"),
+        workspace.join("AGENTS.md"),
         docs.join(CONFIG_FILE),
         // `aiwf docs` runs git/gh here outside the sandbox: the agent mustn't set its remote,
         // SSH command or hooks.
@@ -120,10 +132,10 @@ pub fn workspace_settings(
 
 /// Folders inside a repo that stay writable in the sandbox: the code index, which CodeGraph
 /// writes even to answer a query.
-const WRITABLE_IN_REPO: &[&str] = &[".codegraph"];
+pub(crate) const WRITABLE_IN_REPO: &[&str] = &[".codegraph"];
 
-/// Home paths no sandboxed command may read.
-const PRIVATE_HOME_PATHS: &[&str] = &["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/aiwf", "~/.config/gh"];
+/// Home paths no sandboxed command or guarded read may access.
+pub(crate) const PRIVATE_HOME_PATHS: &[&str] = &["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/aiwf", "~/.config/gh"];
 
 /// A top-level entry of a code repo that nothing in the workspace may write.
 struct LockedEntry {
@@ -248,11 +260,54 @@ fn secret_files(config: &WorkflowConfig, workspace: &Path, code_repos: &[PathBuf
     found
 }
 
-/// Writes `.claude/settings.json` and `.aiwf/guard.json` into the workspace.
+/// Builds `.gemini/settings.json` for Gemini CLI, wiring `aiwf guard` into `BeforeTool` for
+/// shell commands and file reads/writes.
+pub fn gemini_settings(workspace: &Path, guard_binary: &Path) -> Value {
+    let command = guard_hook_command(workspace, guard_binary);
+    json!({
+        "hooks": {
+            "BeforeTool": [{
+                "matcher": "run_shell_command|write_file|replace|read_file",
+                "hooks": [{
+                    "name": "aiwf-guard",
+                    "type": "command",
+                    "command": command,
+                }],
+            }],
+        },
+    })
+}
+
+/// Builds `.agents/hooks.json` for Antigravity, wiring `aiwf guard` into `PreToolUse` for shell
+/// commands and file reads/writes.
+pub fn antigravity_hooks(workspace: &Path, guard_binary: &Path) -> Value {
+    let command = guard_hook_command(workspace, guard_binary);
+    json!({
+        "aiwf-guard": {
+            "PreToolUse": [{
+                "matcher": "run_command|write_file|edit_file|read_file",
+                "hooks": [{
+                    "type": "command",
+                    "command": command,
+                }],
+            }],
+        },
+    })
+}
+
+fn guard_hook_command(workspace: &Path, guard_binary: &Path) -> String {
+    let quote = |path: &Path| serde_json::to_string(&path.display().to_string()).expect("a string serializes");
+    format!("{} guard {}", quote(guard_binary), quote(&workspace.join(POLICY_FILE)))
+}
+
+/// Writes `.claude/settings.json`, `.gemini/settings.json`, `.agents/hooks.json` and
+/// `.aiwf/guard.json` into the workspace.
 pub fn write_workspace_settings(config: &WorkflowConfig, workspace: &Path, docs_root: &Path) -> Result<()> {
     let binary = std::env::current_exe().context("can't locate the aiwf binary for the guard hook")?;
     let (settings, policy) = workspace_settings(config, workspace, docs_root, &binary)?;
     write_json(&workspace.join(SETTINGS_FILE), &settings)?;
+    write_json(&workspace.join(GEMINI_SETTINGS_FILE), &gemini_settings(workspace, &binary))?;
+    write_json(&workspace.join(ANTIGRAVITY_HOOKS_FILE), &antigravity_hooks(workspace, &binary))?;
     write_json(&workspace.join(POLICY_FILE), &serde_json::to_value(&policy)?)
 }
 

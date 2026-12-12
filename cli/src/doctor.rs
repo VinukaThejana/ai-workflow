@@ -37,7 +37,7 @@ impl Check {
 pub fn run_doctor(docs: Option<&Path>, user_config_path: &Path) -> Vec<Check> {
     let mut checks = vec![
         tool("git", &["--version"], Status::Fail, "git isn't installed. Install it first."),
-        tool("claude", &["--version"], Status::Warn, "Claude Code isn't installed. You need it to use the workspace skills."),
+        check_agents(),
         tool(
             "codegraph",
             &["--version"],
@@ -301,6 +301,33 @@ pub fn telemetry_enabled(status_output: &str) -> Option<bool> {
         Some(false)
     } else {
         None
+    }
+}
+
+/// Coding agent CLIs `aiwf` detects in `doctor`. Any one of them works with the workspace.
+const KNOWN_AGENTS: &[(&str, &str)] = &[
+    ("claude", "Claude Code"),
+    ("gemini", "Gemini CLI"),
+    ("agy", "Antigravity"),
+    ("codex", "Codex"),
+    ("opencode", "OpenCode"),
+];
+
+/// Checks whether at least one supported coding agent CLI is installed on PATH.
+fn check_agents() -> Check {
+    let found: Vec<&str> = KNOWN_AGENTS
+        .iter()
+        .filter(|(bin, _)| Command::new(bin).arg("--version").output().is_ok_and(|out| out.status.success()))
+        .map(|(_, label)| *label)
+        .collect();
+    if found.is_empty() {
+        Check::new(
+            Status::Warn,
+            "no coding agent CLI found on PATH (checked claude, gemini, agy, codex, opencode). \
+             Install your preferred agent to use the workspace skills.",
+        )
+    } else {
+        Check::new(Status::Ok, format!("agents: {}", found.join(", ")))
     }
 }
 

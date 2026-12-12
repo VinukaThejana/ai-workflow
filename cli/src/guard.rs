@@ -13,11 +13,13 @@
 //! `cd x && …`). It is not the boundary. The boundary is Claude Code's sandbox, which `aiwf sync`
 //! configures in the workspace settings (see [`crate::settings`]) and the OS enforces.
 
-use crate::paths::resolve;
-use crate::settings::{DOCS_SUBCOMMANDS, POLICY_FILE};
+use crate::config::CONFIG_FILE;
+use crate::paths::{expand_home, resolve};
+use crate::settings::{DOCS_SUBCOMMANDS, POLICY_FILE, PRIVATE_HOME_PATHS, WRITABLE_IN_REPO};
 use globset::{Glob, GlobMatcher};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -371,6 +373,261 @@ fn plain_words(segment: &str) -> Option<Vec<String>> {
     }
     let assignment = words.first().is_some_and(|word| ASSIGNMENT.is_match(word));
     (!words.is_empty() && !assignment).then_some(words)
+}
+
+/// Checks whether reading `raw_path` from `cwd` is blocked by `policy.deny` or private home paths.
+pub fn check_read_path(raw_path: &str, cwd: &Path, policy: &GuardPolicy) -> Option<String> {
+    let target = resolve(cwd, &expand_home(raw_path));
+    for private in PRIVATE_HOME_PATHS {
+        let dir = expand_home(private);
+        if target.starts_with(&dir) {
+            return Some(format!("'{raw_path}' is inside private path {private}, which stays out of the agent's context."));
+        }
+    }
+    let deny: Vec<GlobMatcher> = policy
+        .deny
+        .iter()
+        .filter_map(|pattern| Glob::new(pattern.rsplit('/').next().unwrap_or(pattern)).ok())
+        .map(|glob| glob.compile_matcher())
+        .collect();
+    if let Some(name) = target.file_name().and_then(|n| n.to_str())
+        && deny.iter().any(|glob| glob.is_match(name))
+    {
+        return Some(format!(
+            "'{raw_path}' matches a protected path ({}). Secrets and dumps stay out of the agent's context.",
+            policy.deny.join(", ")
+        ));
+    }
+    None
+}
+
+/// Checks whether writing or editing `raw_path` from `cwd` is blocked (code repos except
+/// `.codegraph/`, protected workspace/docs files, or paths outside workspace and docs).
+pub fn check_write_path(raw_path: &str, cwd: &Path, policy: &GuardPolicy) -> Option<String> {
+    let target = resolve(cwd, &expand_home(raw_path));
+
+    for repo in &policy.code_repos {
+        if target.starts_with(repo) {
+            let writable = WRITABLE_IN_REPO.iter().any(|allowed| target.starts_with(repo.join(allowed)));
+            if !writable {
+                let repo_name = repo.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+                return Some(format!("'{raw_path}' is inside the read-only code repo {repo_name}."));
+            }
+        }
+    }
+
+    let protected_exact = [
+        policy.workspace.join(".aiwf/guard.json"),
+        policy.workspace.join(".aiwf/state.json"),
+        policy.workspace.join(".aiwf/skills.json"),
+        policy.workspace.join("CLAUDE.md"),
+        policy.workspace.join("GEMINI.md"),
+        policy.workspace.join("AGENTS.md"),
+        policy.docs.join(CONFIG_FILE),
+        policy.docs.join(".git/config"),
+    ];
+    for protected in &protected_exact {
+        if target == *protected {
+            return Some(format!("'{raw_path}' is managed by aiwf and write-locked."));
+        }
+    }
+
+    let protected_dirs = [
+        policy.workspace.join(".aiwf/reference"),
+        policy.workspace.join(".claude"),
+        policy.workspace.join(".gemini"),
+        policy.workspace.join(".agents"),
+        policy.docs.join(".git/hooks"),
+    ];
+    for dir in &protected_dirs {
+        if target.starts_with(dir) {
+            return Some(format!("'{raw_path}' is inside a folder managed by aiwf and write-locked."));
+        }
+    }
+
+    if !target.starts_with(&policy.docs) && !target.starts_with(&policy.workspace) {
+        return Some(format!(
+            "'{raw_path}' is outside the docs repo ({}) and workspace ({}).",
+            policy.docs.display(),
+            policy.workspace.display()
+        ));
+    }
+
+    None
+}
+
+/// Protocol spoken by the calling agent's pre-tool hook.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HookProtocol {
+    ClaudeCode,
+    GeminiCli,
+    Antigravity,
+}
+
+/// Complete response from `aiwf guard` for any supported agent hook protocol.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HookResponse {
+    pub exit_code: u8,
+    pub stdout: Option<String>,
+    pub stderr: Option<String>,
+}
+
+/// Evaluates a pre-tool hook JSON payload from Claude Code (`PreToolUse`), Gemini CLI
+/// (`BeforeTool`) or Antigravity (`PreToolUse` in `.agents/hooks.json`).
+pub fn evaluate_hook_json(stdin: &str, policy: &GuardPolicy, fallback_cwd: &Path) -> HookResponse {
+    let value: Value = match serde_json::from_str(stdin) {
+        Ok(value) => value,
+        Err(error) => {
+            return HookResponse {
+                exit_code: 2,
+                stdout: None,
+                stderr: Some(format!("workspace guard: unexpected hook input ({error})")),
+            };
+        }
+    };
+
+    let protocol = if value.get("toolCall").is_some() || value.get("hookEventName").is_some() {
+        HookProtocol::Antigravity
+    } else if value.get("hook_event_name").and_then(Value::as_str) == Some("BeforeTool") {
+        HookProtocol::GeminiCli
+    } else {
+        HookProtocol::ClaudeCode
+    };
+
+    let cwd = value
+        .get("cwd")
+        .and_then(Value::as_str)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| fallback_cwd.to_path_buf());
+
+    let verdict = match protocol {
+        HookProtocol::ClaudeCode => {
+            let tool = value.get("tool_name").and_then(Value::as_str);
+            let cmd = value.pointer("/tool_input/command").and_then(Value::as_str);
+            match (tool, cmd) {
+                (Some("Bash"), Some(command)) => judge(command, &cwd, policy),
+                _ => Verdict::Defer,
+            }
+        }
+        HookProtocol::GeminiCli => {
+            let tool = value.get("tool_name").and_then(Value::as_str);
+            let input = value.get("tool_input");
+            match tool {
+                Some("run_shell_command") => match input.and_then(|v| v.get("command")).and_then(Value::as_str) {
+                    Some(command) => judge(command, &cwd, policy),
+                    None => Verdict::Defer,
+                },
+                Some("write_file" | "replace") => judge_file_write(
+                    input.and_then(|v| v.get("file_path").or_else(|| v.get("path"))).and_then(Value::as_str),
+                    &cwd,
+                    policy,
+                ),
+                Some("read_file") => judge_file_read(
+                    input.and_then(|v| v.get("file_path").or_else(|| v.get("path"))).and_then(Value::as_str),
+                    &cwd,
+                    policy,
+                ),
+                _ => Verdict::Defer,
+            }
+        }
+        HookProtocol::Antigravity => {
+            let tool = value.pointer("/toolCall/name").and_then(Value::as_str);
+            let args = value.pointer("/toolCall/args");
+            match tool {
+                Some("run_command") => match args.and_then(|v| v.get("CommandLine")).and_then(Value::as_str) {
+                    Some(command) => judge(command, &cwd, policy),
+                    None => Verdict::Defer,
+                },
+                Some("write_file" | "edit_file") => judge_file_write(
+                    args.and_then(|v| v.get("Path")).and_then(Value::as_str),
+                    &cwd,
+                    policy,
+                ),
+                Some("read_file") => judge_file_read(
+                    args.and_then(|v| v.get("Path")).and_then(Value::as_str),
+                    &cwd,
+                    policy,
+                ),
+                _ => Verdict::Defer,
+            }
+        }
+    };
+
+    format_hook_response(protocol, verdict)
+}
+
+fn judge_file_read(path: Option<&str>, cwd: &Path, policy: &GuardPolicy) -> Verdict {
+    let Some(path) = path else { return Verdict::Defer };
+    match check_read_path(path, cwd, policy) {
+        Some(reason) => Verdict::Block(reason),
+        None => Verdict::Approve,
+    }
+}
+
+fn judge_file_write(path: Option<&str>, cwd: &Path, policy: &GuardPolicy) -> Verdict {
+    let Some(path) = path else { return Verdict::Defer };
+    if let Some(reason) = check_write_path(path, cwd, policy) {
+        return Verdict::Block(reason);
+    }
+    let resolved = resolve(cwd, &expand_home(path));
+    if resolved.starts_with(&policy.docs) || resolved == policy.workspace.join(crate::docs::PR_DRAFT_FILE) {
+        Verdict::Approve
+    } else {
+        Verdict::Defer
+    }
+}
+
+fn format_hook_response(protocol: HookProtocol, verdict: Verdict) -> HookResponse {
+    match (protocol, verdict) {
+        (HookProtocol::ClaudeCode, Verdict::Block(reason)) => {
+            HookResponse { exit_code: 2, stdout: None, stderr: Some(reason) }
+        }
+        (HookProtocol::ClaudeCode, Verdict::Approve) => HookResponse {
+            exit_code: 0,
+            stdout: Some(
+                json!({
+                    "hookSpecificOutput": {
+                        "hookEventName": "PreToolUse",
+                        "permissionDecision": "allow",
+                        "permissionDecisionReason": "aiwf workflow command",
+                    }
+                })
+                .to_string(),
+            ),
+            stderr: None,
+        },
+        (HookProtocol::ClaudeCode, Verdict::Defer) => HookResponse { exit_code: 0, stdout: None, stderr: None },
+
+        (HookProtocol::GeminiCli, Verdict::Block(reason)) => HookResponse {
+            exit_code: 0,
+            stdout: Some(json!({ "decision": "deny", "reason": reason }).to_string()),
+            stderr: None,
+        },
+        (HookProtocol::GeminiCli, Verdict::Approve) => HookResponse {
+            exit_code: 0,
+            stdout: Some(json!({ "decision": "allow" }).to_string()),
+            stderr: None,
+        },
+        (HookProtocol::GeminiCli, Verdict::Defer) => {
+            HookResponse { exit_code: 0, stdout: Some("{}".to_owned()), stderr: None }
+        }
+
+        (HookProtocol::Antigravity, Verdict::Block(reason)) => HookResponse {
+            exit_code: 0,
+            stdout: Some(json!({ "decision": "deny", "reason": reason }).to_string()),
+            stderr: None,
+        },
+        (HookProtocol::Antigravity, Verdict::Approve) => HookResponse {
+            exit_code: 0,
+            stdout: Some(json!({ "decision": "allow", "reason": "aiwf workflow command" }).to_string()),
+            stderr: None,
+        },
+        (HookProtocol::Antigravity, Verdict::Defer) => HookResponse {
+            exit_code: 0,
+            stdout: Some(json!({ "decision": "ask" }).to_string()),
+            stderr: None,
+        },
+    }
 }
 
 /// Splits one simple command into words, dropping quotes and leading `VAR=value` assignments.

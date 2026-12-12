@@ -4,11 +4,13 @@ Every skill ends its writing with a **fresh review**: a reviewer that never saw 
 
 ## Dispatch
 
-- **Use the Agent tool** with `subagent_type: fresh-reviewer`. Sync installs that agent, which can read but not edit.
-- **Start a new agent for each round.** Never continue the last one, and never fork: a fork inherits this conversation.
+- **Launch a fresh, read-only subagent** with no prior conversation context (never continue an earlier reviewer, and never fork: a fork inherits this conversation):
+  - **Claude Code:** use the `Agent` tool with `subagent_type: fresh-reviewer` (installed at `.claude/agents/fresh-reviewer.md`).
+  - **Antigravity / Gemini / other agents with subagents:** invoke a fresh read-only subagent (for example `research`, or a read-only subagent) and tell it to follow the role instructions in `{{workspace}}/.aiwf/reference/fresh-reviewer.md`.
+  - **Agents without subagents:** tell the engineer to run a fresh session against the checklist below, or perform a strict checklist pass reading only the files on disk.
 - **Pass paths, never content,** and no summary of the session. The prompt is only:
 
-  > Review `<absolute path of the document>` with the checklist at `{{workspace}}/.claude/skills/<skill>/review.md`. Also read: `<the other paths that checklist names>`. Report every finding in the checklist's format, then the verdict.
+  > Follow the reviewer role in `{{workspace}}/.aiwf/reference/fresh-reviewer.md`. Review `<absolute path of the document>` with the checklist at `{{workspace}}/.agents/skills/<skill>/review.md`. Also read: `<the other paths that checklist names>`. Report every finding in the checklist's format, then the verdict.
 
 ## Severity (the same for every checklist)
 

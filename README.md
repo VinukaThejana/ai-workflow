@@ -1,10 +1,10 @@
 # aiwf
 
-aiwf turns a business requirement into a **PRD**, then a **technical spec**, then **tickets** that developers can build and test independently. An AI agent (Claude Code) does the drafting: it reads your code, asks you the questions that matter, and cites the code for every claim. aiwf's checks keep the documents honest, so nothing is approved with open questions and no ticket drifts from its spec.
+aiwf turns a business requirement into a **PRD**, then a **technical spec**, then **tickets** that developers can build and test independently. Any coding agent (Claude Code, Gemini CLI, Antigravity, Codex, Cursor, OpenCode…) does the drafting: it reads your code, asks you the questions that matter, and cites the code for every claim. aiwf's checks keep the documents honest, so nothing is approved with open questions and no ticket drifts from its spec.
 
 ## Set it up with your agent
 
-The quickest way: paste this into Claude Code, in any folder. The agent installs everything, asks whether you're **joining** a project or **starting** one, and stops for the few steps only you can do.
+The quickest way: paste this into your coding agent, in any folder. The agent installs everything, asks whether you're **joining** a project or **starting** one, and stops for the few steps only you can do.
 
 ```text
 Set up aiwf for me by following its install guide. Get the guide with:
@@ -17,7 +17,7 @@ Ask me whenever a step needs me.
 ```
 
 You'll be asked to:
-- log in to Claude Code, if you haven't;
+- log in to your coding agent (Claude Code, Gemini CLI, Antigravity, Codex…) and `gh`, if you haven't;
 - add an SSH key to your GitHub account, if you don't have one there;
 - run the commands that ask for a password or a login, in a terminal window of your own;
 - ask Vinuka for access to `ai-workflow`, and your project lead for the project's repos;
@@ -32,16 +32,16 @@ Prefer to do it yourself? See [Manual setup](#manual-setup).
 ├── docs/        the docs repo: a git repo the team shares
 │                aiwf.yaml · ARCHITECTURE.md · prds/ · specs/ (specs hold their tickets)
 └── workspace/   made by `aiwf sync`: read-only copies of every code repo, plus the skills
-                 → you start Claude Code here
+                 → you start your coding agent here
 ```
 
 - **The docs repo** is where the documents live. The agent branches, commits, pushes and opens PRs **here** for you; a document counts as approved once a teammate reviews and merges it.
 - **The workspace** is for the agent. It reads the code there, but it writes only into the docs repo. Never work in it yourself; `aiwf sync` refreshes it.
-- **The skills** (`/ask`, `/prd`, `/spec`, `/bug-spec`, `/tickets`, `/amend`) are commands you type in Claude Code. They exist only in the workspace.
+- **The skills** (`/ask`, `/prd`, `/spec`, `/bug-spec`, `/tickets`, `/amend`) are installed into both `.agents/skills/` (Gemini CLI, Antigravity, Codex, Cursor, OpenCode…) and `.claude/skills/` (Claude Code), along with `AGENTS.md`, `GEMINI.md` and `CLAUDE.md`. They exist only in the workspace.
 
 ## Daily use
 
-1. **Open Claude Code in the workspace:** the folder `aiwf sync` printed, usually `cd ~/projects/pandyt/workflow/<project>/workspace && claude`.
+1. **Open your coding agent in the workspace:** the folder `aiwf sync` printed, usually `cd ~/projects/pandyt/workflow/<project>/workspace` and start `claude`, `gemini`, `agy`, `codex`, etc.
 2. **Work with the skills:**
 
    | You want to… | Type | You get |
@@ -81,7 +81,7 @@ aiwf init       # set up a new project's docs repo; run it again after an update
 **What you need:**
 - a C compiler and git: on macOS, `xcode-select --install`; on Linux, your distro's `build-essential` or `base-devel`, and `git`;
 - an SSH key on your GitHub account (`ssh -T git@github.com` greets you by name), with access to `VinukaThejana/ai-workflow` and your project's repos;
-- [Rust](https://rustup.rs), [Claude Code](https://code.claude.com/docs/en/setup), [CodeGraph](https://github.com/colbymchenry/codegraph) (then run `codegraph telemetry off`) and [GitHub CLI (`gh`)](https://cli.github.com) (then run `gh auth login`, so the agent can open/read docs PRs and create repos when you approve it);
+- [Rust](https://rustup.rs), a coding agent ([Claude Code](https://code.claude.com/docs/en/setup), Gemini CLI, Antigravity, Codex, Cursor, OpenCode…), [CodeGraph](https://github.com/colbymchenry/codegraph) (then run `codegraph telemetry off`) and [GitHub CLI (`gh`)](https://cli.github.com) (then run `gh auth login`, so the agent can open/read docs PRs and create repos when you approve it);
 - on Linux, for a project with the sandbox on: `bubblewrap` and `socat`.
 
 **Install aiwf** (Rust 1.88 or newer), replacing `vX.Y.Z` with the newest tag on GitHub:

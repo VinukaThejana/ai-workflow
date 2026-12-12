@@ -2,9 +2,12 @@ use aiwf::config::load_workflow_config;
 use aiwf::doctor::{Status, run_doctor};
 use aiwf::drift::{Drift, find_spec, spec_drift};
 use aiwf::schema::{UserConfig, WorkflowConfig};
-use aiwf::settings::{docs_excluded_commands, docs_push_command, repo_add_command, repo_create_command, workspace_settings};
+use aiwf::settings::{
+    ANTIGRAVITY_HOOKS_FILE, GEMINI_SETTINGS_FILE, docs_excluded_commands, docs_push_command, repo_add_command,
+    repo_create_command, workspace_settings,
+};
 use aiwf::sync::{Change, IndexMode, STATE_FILE, WorkspaceState, sync_workspace};
-use aiwf::workspace_doc::WORKSPACE_DOC;
+use aiwf::workspace_doc::{WORKSPACE_DOC, WORKSPACE_DOCS};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -110,6 +113,14 @@ fn clones_then_fast_forwards_and_reindexes_only_what_changed() {
         serde_json::from_str(&std::fs::read_to_string(workspace.join(STATE_FILE)).unwrap()).unwrap();
     assert_eq!(state.repos["acme-api"].commit, latest);
     assert!(workspace.join(".claude/settings.json").is_file());
+    assert!(workspace.join(GEMINI_SETTINGS_FILE).is_file());
+    assert!(workspace.join(ANTIGRAVITY_HOOKS_FILE).is_file());
+    let gemini_json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(workspace.join(GEMINI_SETTINGS_FILE)).unwrap()).unwrap();
+    assert!(gemini_json["hooks"]["BeforeTool"][0]["hooks"][0]["command"].as_str().unwrap().contains("guard"));
+    let agy_json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(workspace.join(ANTIGRAVITY_HOOKS_FILE)).unwrap()).unwrap();
+    assert!(agy_json["aiwf-guard"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap().contains("guard"));
 }
 
 #[test]
@@ -369,6 +380,9 @@ fn writes_a_workspace_claude_md_that_tells_the_agent_how_to_read_each_repo() {
     assert!(doc.contains("codegraph explore -p <repo>"), "{doc}");
     assert!(doc.contains(&format!("`{}`", docs.display())), "{doc}");
     assert!(!doc.contains("{{"), "unfilled placeholder:\n{doc}");
+    for filename in WORKSPACE_DOCS {
+        assert_eq!(std::fs::read_to_string(workspace.join(filename)).unwrap(), doc, "{filename} must match");
+    }
 }
 
 #[test]

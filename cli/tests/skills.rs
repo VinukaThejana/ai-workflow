@@ -1,7 +1,13 @@
-use aiwf::skills::{AGENTS, JIRA_OFF, MANIFEST_FILE, REFERENCE, REFERENCE_DIR, SKILLS, SKILLS_DIR, Skill, SkillContext, install_reference, install_skills};
+use aiwf::skills::{
+    AGENT_SKILLS_DIR, AGENTS, JIRA_OFF, MANIFEST_FILE, REFERENCE, REFERENCE_DIR, SKILLS, SKILLS_DIR, Skill, SkillContext,
+    install_reference, install_skills,
+};
 use std::path::Path;
 
-const ALPHA: Skill = Skill { name: "alpha", files: &[("SKILL.md", "Project {{project}}, docs at {{docs}}.")] };
+const ALPHA: Skill = Skill {
+    name: "alpha",
+    files: &[("SKILL.md", "---\nname: alpha\ndescription: alpha\ndisable-model-invocation: true\n---\nProject {{project}}, docs at {{docs}}.")],
+};
 const BETA: Skill = Skill { name: "beta", files: &[("SKILL.md", "beta"), ("templates/prd.md", "# PRD")] };
 
 fn context(workspace: &Path) -> SkillContext<'_> {
@@ -13,20 +19,30 @@ fn installs_rendered_skills_and_removes_only_the_ones_it_installed_before() {
     let workspace = tempfile::tempdir().unwrap();
     let ws = workspace.path();
     let skills = ws.join(SKILLS_DIR);
+    let agent_skills = ws.join(AGENT_SKILLS_DIR);
 
-    // Someone's own skill in the workspace must survive every sync.
+    // Someone's own skill in either folder must survive every sync.
     std::fs::create_dir_all(skills.join("my-notes")).unwrap();
     std::fs::write(skills.join("my-notes/SKILL.md"), "mine").unwrap();
+    std::fs::create_dir_all(agent_skills.join("my-notes")).unwrap();
+    std::fs::write(agent_skills.join("my-notes/SKILL.md"), "mine-portable").unwrap();
 
     install_skills(ws, &[ALPHA, BETA], &context(ws)).unwrap();
-    assert_eq!(std::fs::read_to_string(skills.join("alpha/SKILL.md")).unwrap(), "Project acme, docs at /docs/acme.");
+    let claude_alpha = std::fs::read_to_string(skills.join("alpha/SKILL.md")).unwrap();
+    let portable_alpha = std::fs::read_to_string(agent_skills.join("alpha/SKILL.md")).unwrap();
+    assert!(claude_alpha.contains("disable-model-invocation: true") && claude_alpha.contains("Project acme, docs at /docs/acme."));
+    assert!(!portable_alpha.contains("disable-model-invocation") && portable_alpha.contains("Project acme, docs at /docs/acme."));
     assert_eq!(std::fs::read_to_string(skills.join("beta/templates/prd.md")).unwrap(), "# PRD");
+    assert_eq!(std::fs::read_to_string(agent_skills.join("beta/templates/prd.md")).unwrap(), "# PRD");
 
     // A newer binary that no longer ships `beta`.
     install_skills(ws, &[ALPHA], &context(ws)).unwrap();
     assert!(!skills.join("beta").exists());
+    assert!(!agent_skills.join("beta").exists());
     assert!(skills.join("alpha/SKILL.md").is_file());
+    assert!(agent_skills.join("alpha/SKILL.md").is_file());
     assert_eq!(std::fs::read_to_string(skills.join("my-notes/SKILL.md")).unwrap(), "mine");
+    assert_eq!(std::fs::read_to_string(agent_skills.join("my-notes/SKILL.md")).unwrap(), "mine-portable");
     assert_eq!(std::fs::read_to_string(ws.join(MANIFEST_FILE)).unwrap().trim(), "[\n  \"alpha\"\n]");
 }
 
