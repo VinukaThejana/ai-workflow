@@ -13,7 +13,7 @@ Read these first and follow them throughout:
 - `{{workspace}}/.aiwf/reference/documents.md`: tiers, approval, files, ids, pins, preflight
 - `{{workspace}}/.aiwf/reference/question-rounds.md`: how to run the conversation
 - `{{workspace}}/.aiwf/reference/fresh-review.md`: how to dispatch the reviewer
-- `{{workspace}}/.aiwf/reference/jira.md`: reading the report, and Jira
+- `{{workspace}}/.aiwf/reference/tracker.md`: reading the report, and tracker writes
 - `{{workspace}}/.aiwf/reference/branches.md`: reading the branch an environment runs, and citing it
 
 ## Steps
@@ -23,7 +23,7 @@ Read these first and follow them throughout:
    - Read `{{docs}}/ARCHITECTURE.md`: **Hard rules**, **Where things live** and **Known contradictions**.
    - *Done when* the preflight passed.
 
-2. **Take in the report** as `jira.md` says. The bug can come from any intake project in `aiwf.yaml`.
+2. **Take in the report** as `tracker.md` says. With Jira, the bug can come from any intake project in `aiwf.yaml`.
    - Pull out the facts it gives: steps, expected vs actual, ids, times, app versions and environment. After `/ask` in this session, the report can be that conversation (`documents.md`, **After `/ask`**).
    - If a fact you need is missing (an order id, a time, the environment), ask for exactly that fact.
    - *Done when* you can state the symptom precisely, with the conditions it appears under.
@@ -69,13 +69,13 @@ Read these first and follow them throughout:
    - Run `aiwf validate "{{docs}}"`, reaching 0 errors.
    - When Open questions is empty and the engineer agrees, set `status: approved` on the bug spec (and on the PRD amendment, if one was added) and re-validate.
    - Commit on the bug branch (created during preflight from fresh `origin/{{base_branch}}`), write `{{workspace}}/.aiwf/pr.md` (`draft: true` until `/tickets` finishes), and run `aiwf docs pr {{workspace}}/.aiwf/guard.json`.
-   - Update Jira following `jira.md`'s status rules.
+   - Update the tracker following `tracker.md`'s status rules.
 
 10. **Hand off.** Tell the engineer:
     - the root cause, in one sentence with its location;
     - which files changed, plus the branch, commit and **PR link**;
     - any PRD amendment;
     - the open questions;
-    - the Jira steps.
+    - the tracker steps.
 
     Then the next move: run `/tickets <KEY>` on the same branch (the PR updates in place and becomes ready for review once tickets pass validation).

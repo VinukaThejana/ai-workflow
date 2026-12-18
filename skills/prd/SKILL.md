@@ -13,7 +13,7 @@ Read these first and follow them throughout. They're the single source for the r
 - `{{workspace}}/.aiwf/reference/documents.md`: tiers, approval, files, ids, open questions, pins, preflight
 - `{{workspace}}/.aiwf/reference/question-rounds.md`: how to run the conversation
 - `{{workspace}}/.aiwf/reference/fresh-review.md`: how to dispatch the reviewer
-- `{{workspace}}/.aiwf/reference/jira.md`: reading the ticket, and Jira writes
+- `{{workspace}}/.aiwf/reference/tracker.md`: reading the issue, and tracker writes
 
 ## Steps
 
@@ -22,7 +22,7 @@ Read these first and follow them throughout. They're the single source for the r
    - Read `{{docs}}/ARCHITECTURE.md`, at least **Hard rules** and **Where things live**.
    - *Done when* the preflight passed and you know the platform's hard rules.
 
-2. **Take in the requirement** as `jira.md` says: a ticket, pasted notes or a document, or a new ticket key if there's none. After `/ask` in this session, it can be what that conversation settled (`documents.md`, **After `/ask`**).
+2. **Take in the requirement** as `tracker.md` says: an issue, pasted notes or a document, or a new issue key if there's none. After `/ask` in this session, it can be what that conversation settled (`documents.md`, **After `/ask`**).
    - *Done when* you hold the full source text and its key.
 
 3. **Restate and challenge.** In one short message, tell the engineer:
@@ -80,13 +80,13 @@ Read these first and follow them throughout. They're the single source for the r
     - **PRD first (ready for sign-off):** if Open questions allow `status: approved`, set `status: approved`, re-validate, commit, write `{{workspace}}/.aiwf/pr.md` (`draft: false`), and run `aiwf docs pr {{workspace}}/.aiwf/guard.json`.
     - **Default one-PR path (or open questions remain):** write `{{workspace}}/.aiwf/pr.md` (`draft: true`) and run `aiwf docs pr {{workspace}}/.aiwf/guard.json` so the draft is backed up and visible early.
 
-11. **Update Jira** following `jira.md`'s status rules.
+11. **Update the tracker** following `tracker.md`'s status rules.
 
 12. **Hand off.** Tell the engineer:
     - which files changed, and the BR ids added or changed;
     - the branch, commit and **PR link**;
     - the open questions, their owners, and which BRs they block;
-    - the Jira steps, per `jira.md`.
+    - the tracker steps, per `tracker.md`.
 
     Then the next move:
     - **By default:** continue with `/spec <KEY>` on the same branch (the PR updates in place as `/spec` and `/tickets` finish).

@@ -51,7 +51,7 @@ Requirement (client meeting / call / ticket) → pick a tier
      spec approved → aiwf drift → agreed split → self-contained ticket files
      (one per repo per layer, contract copied verbatim, plus QA) → pin specHash
      → fresh review → aiwf validate
-  ── one PR merged to main (approval) → PM assigns (Jira push: later)
+  ── one PR merged to main (approval) → PM assigns (tracker push: later)
 ```
 
 Within the PR the documents move from `draft` to `approved` together; the gates check the approved state the PR would merge.
@@ -126,13 +126,13 @@ ai-workflow/
 │       ├── init.rs          aiwf init: the docs repo scaffold; project-owned vs managed files
 │       ├── release.rs       versions, the newest release tag, aiwf update
 │       ├── doctor.rs        aiwf doctor: setup checks for a new person
-│       └── jira.rs          aiwf jira: show, comment, transition, create (when enabled)
+│       └── tracker/         aiwf issue (alias jira): show, list, comment, transition, create via Jira, Kan, Linear or GitHub Issues
 ├── skills/                  skill sources, compiled into aiwf
 │   ├── prd/  spec/  bug-spec/  tickets/   SKILL.md + template.md (+ review.md)
 │   ├── amend/               SKILL.md + review.md: change an approved spec during the build
 │   ├── ask/                 SKILL.md: cited answers, read-only
 │   ├── workspace-sync/
-│   ├── _reference/          documents.md, question-rounds.md, fresh-review.md, jira.md, jira-off.md, branches.md
+│   ├── _reference/          documents.md, question-rounds.md, fresh-review.md, tracker.md, tracker-off.md, branches.md
 │   └── _agents/             fresh-reviewer.md
 ├── templates/               what aiwf init writes (aiwf.yaml, ARCHITECTURE.md, CODEOWNERS, docs-check.yml),
 │                            user-config.yaml, workspace-CLAUDE.md
@@ -141,7 +141,7 @@ ai-workflow/
 └── docs/                    REFERENCE.md, DESIGN.md, docs-repo-setup.md
 ```
 
-**Commands:** `aiwf init [docs] | --user`, `aiwf update`, `aiwf doctor [docs]`, `aiwf validate [docs]`, `aiwf sync [docs]`, `aiwf hash prd|spec`, `aiwf citations`, `aiwf drift <KEY>`, `aiwf jira …`, and `aiwf guard <policy>` (the hook).
+**Commands:** `aiwf init [docs] | --user`, `aiwf update`, `aiwf doctor [docs]`, `aiwf validate [docs]`, `aiwf sync [docs]`, `aiwf hash prd|spec`, `aiwf citations`, `aiwf drift <KEY>`, `aiwf issue …` (alias `aiwf jira`), and `aiwf guard <policy>` (the hook).
 
 ### Folder layout
 
@@ -162,7 +162,7 @@ Nothing depends on these paths: every command takes the docs repo's path, and `w
 
 | Path | Purpose |
 |---|---|
-| `aiwf.yaml` | Project id, workspace default, `docs.baseBranch`, repos (canonical remote, base branch, role, language), layers (repos, contract format, surface, labels), Jira (`enabled`, site, project, intake projects, issue and link types), deny patterns |
+| `aiwf.yaml` | Project id, workspace default, `docs.baseBranch`, repos (canonical remote, base branch, role, language), layers (repos, contract format, surface, labels), the issue tracker (`tracker:` by `kind`: jira, kan, linear, github or none; or the legacy `jira:`), deny patterns |
 | `ARCHITECTURE.md` | The architecture map's **core**, read every session: how to use the map, what the product is, **Hard rules**, **Money**, **Data model and ownership**, **How services communicate**, **Clients**, **Where things live**, **Known contradictions**. Skills find sections by heading. A `mappedAt` header pins the commits it was mapped at |
 | `architecture/*.md` | Detail the core points to, read when a change touches that area (Ting: money, data, comms, clients, identity, infra, recipes, plus a dated release-status file). Facts cite `repo/path`; Confluence-only or inferred facts are marked; lists a repo owns are pointed to, not copied |
 | `prds/<area>/prd.md` | One PRD per feature area, amended over time |
@@ -188,12 +188,12 @@ The docs repo can live anywhere. Every command takes its path.
   - **`.claude/settings.json`, `.gemini/settings.json`, `.agents/hooks.json`:** Claude Code gets the OS-enforced **sandbox** (bubblewrap and socat on Linux, Seatbelt on macOS), and all three get the multi-agent `aiwf guard` pre-tool hook (covering shell commands, plus file read/write path checks in Gemini CLI and Antigravity):
     - writes are allowed in the workspace and docs repo, but not to any code repo entry except `.codegraph/`, and not to anything sync owns (`.aiwf/`, `.claude/`, `CLAUDE.md`, `aiwf.yaml`);
     - reads are denied for secret files found in the clones, and for `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh` and `~/.config/aiwf`;
-    - network is allowed only to Jira, when enabled;
+    - network is allowed only to the active issue tracker's API host;
     - there's no unsandboxed fallback and no bypass mode, except the six exact `aiwf docs <sync|fetch|pull|push|pr|pr-view> <policy>` commands (which trust only write-locked config/policy and run git with hooks off).
 
     Permission deny rules repeat these limits for Claude's Read and Edit tools (and keep `.codegraph/` writable, since Claude Code adds Edit denials to the sandbox's). The `aiwf guard` hook is **advisory only** and auto-approves the workflow's own commands, including safe local docs git (`switch`, `branch -d`, `add`, `commit`, `merge`, non-destructive `stash`) and the six `aiwf docs` calls. Skills run `/workspace-sync` (`aiwf docs sync <policy>`) directly at the start of every session, syncing both code clones and the docs repo's remote branches.
   - **`.agents/skills/`**, **`.claude/skills/`**, and **`.claude/agents/`:** the skills (portable cross-agent copy + Claude Code copy) and the `fresh-reviewer` agent (also in `.aiwf/reference/fresh-reviewer.md`). Sync removes skills it installed earlier that are no longer shipped, and never touches hand-added ones.
-  - **`.aiwf/reference/`:** the shared reference. When Jira is off, it gets the Jira-off variant of `jira.md`.
+  - **`.aiwf/reference/`:** the shared reference. `tracker.md` is rendered for the project's tracker; with none on, it's the offline variant.
 - Personal notes go in `CLAUDE.local.md`, which sync never touches.
 
 **Git safety:** values from config are typed (`BranchName`, `RemoteUrl` reject a leading `-`) and passed after `--`/`--end-of-options`. SSH runs in batch mode unless the person configured their own SSH command.
@@ -202,15 +202,15 @@ The docs repo can live anywhere. Every command takes its path.
 
 - `remoteRewrites`: prefix rewrites for SSH aliases or HTTPS; the longest match wins.
 - `workspaces: { <project>: <path> }`: where this person keeps a workspace.
-- `jira.email`: the Jira login. The token goes in `$AIWF_JIRA_TOKEN`, never in this file.
+- `jira.email`: the Jira login. Tokens go in the environment (`$AIWF_JIRA_TOKEN`, `$AIWF_KAN_TOKEN`, `$AIWF_LINEAR_TOKEN`, `$AIWF_GITHUB_TOKEN`), never in this file.
 
 ## Skills
 
-All five authoring skills (`/prd`, `/spec`, `/bug-spec`, `/tickets`, `/amend`) are started by the engineer (`disable-model-invocation`), so they cost no always-loaded context. They share `documents.md` (tiers, conventions, chain, ids, pins), `question-rounds.md`, `fresh-review.md` and `jira.md`.
+All five authoring skills (`/prd`, `/spec`, `/bug-spec`, `/tickets`, `/amend`) are started by the engineer (`disable-model-invocation`), so they cost no always-loaded context. They share `documents.md` (tiers, conventions, chain, ids, pins), `question-rounds.md`, `fresh-review.md` and `tracker.md`.
 
 | Skill | Output | Ends with |
 |---|---|---|
-| `/prd` | A new or amended area PRD, plus source and evidence inputs | Citations clean; fresh review clean; `aiwf validate` 0 errors; Jira update or to-do |
+| `/prd` | A new or amended area PRD, plus source and evidence inputs | Citations clean; fresh review clean; `aiwf validate` 0 errors; tracker update or to-do |
 | `/spec` | `specs/<KEY>-<slug>/spec.md` with contracts per touched layer, BR-tagged scenarios, repo pins and BR hash pins, plus an evidence note | Same |
 | `/bug-spec` | A bug spec: symptom, evidenced root cause, intended BR, fix per layer, a regression test failing today, damaged data | Same |
 | `/tickets` | Ticket files: one per repo per layer (contract copied verbatim), plus the QA ticket; or an update of existing ones | Drift checked; agreed split; `specHash` pinned; fresh review clean; 0 errors |
@@ -241,20 +241,20 @@ All five authoring skills (`/prd`, `/spec`, `/bug-spec`, `/tickets`, `/amend`) a
 - **Body:** Summary, PRD coverage, Out of scope, Contracts (`### <layer-id>` per layer, in that layer's `contract` format), Rollout, Scenarios (`### S-n: name (BR-x)`), Open questions, Decisions.
 
 **Ticket:**
-- **Header:** `title` (`<surface> <Area> – <what>`), `layer`, `repo`, `type`, `labels`, `brs`, `scenarios`, `blockedBy`, `specHash`, `jiraKey`.
+- **Header:** `title` (`<surface> <Area> – <what>`), `layer`, `repo`, `type`, `labels`, `brs`, `scenarios`, `blockedBy`, `specHash`, `issueKey` (formerly `jiraKey`, still read).
 - **Body:** Description; Contract (`### What this ticket implements`, copied verbatim from the spec's layer section, and what it relies on); Acceptance Criteria; Tests.
 
-## Jira
+## Issue tracker
 
-Switched by `jira.enabled` in `aiwf.yaml`.
+Chosen by `tracker:` in `aiwf.yaml` (`kind: jira | kan | linear | github | none`, each with `enabled`), or the legacy `jira:` block. Two traits keep the rest of aiwf backend-blind: `TrackerBackend` (config only: name, key style, sandbox hosts, the skills' wording) and `IssueTracker` (the connected client). See `docs/REFERENCE.md` § Issue trackers.
 
-- **Enabled:** `aiwf jira` reads tickets and posts comments, transitions (the project's clarification status) and creates as the engineer. Each write's exact text is shown and agreed first.
-- **Disabled** (Ting, for now):
-  - nothing touches Jira, and `aiwf jira` refuses to run;
+- **On:** `aiwf issue` reads issues and posts comments, transitions (the project's clarification status, list, state or label) and creates as the engineer. Each write's exact text is shown and agreed first, and the guard never auto-approves a write.
+- **Off** (Ting, for now):
+  - nothing touches a tracker, and `aiwf issue` refuses to run;
   - the skills take pasted ticket text, and use `DRAFT-n` keys when there's no ticket;
-  - each session ends with a **Jira to-do** list for the engineer;
+  - each session ends with a **tracker to-do** list for the engineer;
   - tickets stay markdown files.
-- **Deferred:** pushing ticket files to Jira (Epic, Tasks, "Blocks" links, writing `jiraKey` back).
+- **Deferred:** pushing ticket files to the tracker (Epic, Tasks, "Blocks" links, writing `issueKey` back).
 
 ## Build status
 
@@ -268,7 +268,7 @@ Switched by `jira.enabled` in `aiwf.yaml`.
 | 5. Gates (tiers, in-tree approval, hash pins, scoped questions) and the CI check | done |
 | 6. `/tickets`, `aiwf drift`, `aiwf citations`, contract-copy gate | done |
 | 7. First real run: "Boost driver earnings after 6:00 PM" through `/prd` → `/spec` → `/tickets`, then a review | **next** |
-| 8. Later: Jira push, prebuilt binaries, Slack entry point, second project | planned |
+| 8. Later: tracker push, prebuilt binaries, Slack entry point, second project | planned |
 
 ## Open checks
 

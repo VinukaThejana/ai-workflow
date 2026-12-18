@@ -15,7 +15,7 @@ Read these first and follow them throughout:
 - `{{workspace}}/.aiwf/reference/documents.md`: approval, ids, pins, preflight, changing an approved spec
 - `{{workspace}}/.aiwf/reference/question-rounds.md`: how to run the conversation
 - `{{workspace}}/.aiwf/reference/fresh-review.md`: how to dispatch the reviewer
-- `{{workspace}}/.aiwf/reference/jira.md`: Jira
+- `{{workspace}}/.aiwf/reference/tracker.md`: the issue tracker
 - `{{workspace}}/.aiwf/reference/branches.md`: reading the developer's branch, and citing it
 
 ## Steps
@@ -97,7 +97,7 @@ Read these first and follow them throughout:
 8. **Validate.** Run `aiwf validate "{{docs}}"`.
    - *Done when* it reports 0 errors, and no warning that a ticket's `specHash` or a pinned BR is stale.
 
-9. **Jira.** Leave statuses alone; the PM moves tickets. For each affected ticket that has a Jira issue, write a short comment as `jira.md` says: the contract changed, the spec path and `D-<n>`, and, for a built ticket, that its work must be reopened.
+9. **Tracker.** Leave statuses alone; the PM moves tickets. For each affected ticket that has a tracker issue (`issueKey`), write a short comment as `tracker.md` says: the contract changed, the spec path and `D-<n>`, and, for a built ticket, that its work must be reopened.
 
 10. **Commit, push and open/update the PR** following `documents.md` (**Git and PRs**):
     - Stage only the amended spec, evidence note and ticket files, and commit.
@@ -110,7 +110,7 @@ Read these first and follow them throughout:
     - the ticket table: number, repo, status, what changed, and **reopen** on each built ticket;
     - the branch, commit and **PR link**;
     - any warnings;
-    - the Jira steps.
+    - the tracker steps.
 
     Then the next move:
     - link that docs PR from the code PR that needed it. The docs PR merges first, or together with the code PR, never after it.

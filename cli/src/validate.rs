@@ -40,6 +40,7 @@ pub fn validate_docs_repo(root: &Path) -> Vec<Issue> {
     let specs = parse_docs::<SpecHeader>(root, &spec_files(root), &mut issues);
     let tickets = parse_docs::<TicketHeader>(root, &ticket_files(root), &mut issues);
 
+    issues.extend(check_keys(&prds, &specs, &tickets, &config));
     issues.extend(check_prds(&prds));
     issues.extend(check_specs(&specs, &config));
     issues.extend(check_tickets(&tickets, &specs, &config));
@@ -93,6 +94,33 @@ fn check_config(config: &WorkflowConfig) -> Vec<Issue> {
                 CONFIG_FILE,
                 format!("layer '{}' lists repo '{repo}', which isn't in repos", layer.id),
             ));
+        }
+    }
+    issues
+}
+
+/// Every key must be in the project's tracker style ([`crate::tracker::key_style`]): the schema
+/// accepts any tracker's keys, so a Kan card id in a Jira project (or `AC-12` in a Kan one) is
+/// caught here. PRD sources and spec keys may also be `DRAFT-n`; a ticket's `issueKey` is real.
+fn check_keys(prds: &[Doc<PrdHeader>], specs: &[Doc<SpecHeader>], tickets: &[Doc<TicketHeader>], config: &WorkflowConfig) -> Vec<Issue> {
+    let style = crate::tracker::key_style(config);
+    let tracker = crate::tracker::configured(config).map_or("no issue tracker", |tracker| tracker.name());
+    let wrong = |file: &str, field: &str, key: &str, draft: bool| {
+        let draft = if draft { " or 'DRAFT-n'" } else { "" };
+        Issue::error(file, format!("{field}: '{key}' isn't {}{draft} (this project uses {tracker})", style.describe()))
+    };
+    let mut issues = Vec::new();
+    for doc in prds {
+        for key in doc.header.sources.iter().filter(|key| !style.is_document_key(key)) {
+            issues.push(wrong(&doc.file, "sources", key, true));
+        }
+    }
+    for doc in specs.iter().filter(|doc| !style.is_document_key(&doc.header.key)) {
+        issues.push(wrong(&doc.file, "key", &doc.header.key, true));
+    }
+    for doc in tickets {
+        if let Some(key) = doc.header.issue_key.as_ref().filter(|key| !style.is_issue_key(key)) {
+            issues.push(wrong(&doc.file, "issueKey", key, false));
         }
     }
     issues

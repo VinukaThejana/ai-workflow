@@ -12,7 +12,8 @@
 //! - `aiwf citations [files]`: [`citations`], cited `repo/path:line` exist in the clones
 //! - `aiwf hash prd|spec …`: [`hashes`], the content hashes specs and tickets pin
 //! - `aiwf drift <spec>`: [`drift`], what moved in the pinned repos since a spec was written
-//! - `aiwf jira …`: [`jira`], the Jira reads and writes the skills run
+//! - `aiwf issue …` (alias `aiwf jira`): [`tracker`], the issue tracker reads and writes the skills
+//!   run, against Jira, Kan, Linear or GitHub Issues
 
 pub mod body;
 pub mod citations;
@@ -28,7 +29,6 @@ pub mod git;
 pub mod hashes;
 pub mod guard;
 pub mod issues;
-pub mod jira;
 pub mod paths;
 pub mod release;
 pub mod repo;
@@ -36,5 +36,6 @@ pub mod schema;
 pub mod settings;
 pub mod skills;
 pub mod sync;
+pub mod tracker;
 pub mod validate;
 pub mod workspace_doc;

@@ -1,6 +1,6 @@
 //! Typed schemas for `aiwf.yaml` and the PRD, spec and ticket headers.
 //!
-//! Every string with a format (Jira keys, commit hashes, requirement ids…) is a newtype that
+//! Every string with a format (issue keys, commit hashes, requirement ids…) is a newtype that
 //! validates on deserialize, and every struct rejects unknown fields, so a typo like
 //! `blockedby:` is an error rather than silently ignored.
 
@@ -73,12 +73,35 @@ pattern_string!(
     RemoteUrl, r"^[^-\s]\S*$", "a git remote like 'git@github.com:org/repo.git'"
 );
 pattern_string!(
-    /// Jira issue key, e.g. `PROJ-123`.
-    JiraKey, r"^[A-Z][A-Z0-9]*-\d+$", "a Jira key like 'PROJ-123'"
+    /// A document's issue key, in any style a supported tracker uses: `PROJ-123` (Jira, Linear,
+    /// and `DRAFT-n` before a ticket exists), `GH-123` (GitHub Issues), or a Kan card's public id
+    /// like `u53izm228xhr`. Which style a project may use is checked against its tracker in
+    /// `aiwf validate` ([`crate::tracker::KeyStyle`]).
+    IssueKey, r"^(?:[A-Z][A-Z0-9]*-\d+|[a-z0-9]{12})$",
+    "an issue key like 'PROJ-123', 'GH-12' or 'DRAFT-1', or a Kan card id like 'u53izm228xhr'"
 );
 pattern_string!(
     /// Jira project key, e.g. `PROJ`.
     JiraProjectKey, r"^[A-Z][A-Z0-9]*$", "a Jira project key like 'PROJ'"
+);
+pattern_string!(
+    /// Linear team key, e.g. `ENG`: the prefix of that team's issue keys (`ENG-123`).
+    TeamKey, r"^[A-Z][A-Z0-9]*$", "a Linear team key like 'ENG'"
+);
+pattern_string!(
+    /// A Kan public id (boards, lists, cards, labels): 12 lowercase letters and digits.
+    KanId, r"^[a-z0-9]{12}$", "a Kan public id like 'u53izm228xhr'"
+);
+pattern_string!(
+    /// A host served over HTTPS, optionally written with its `https://` scheme, e.g.
+    /// `kan.example.com` or `https://kan.example.com`. No path, so the sandbox can allow exactly
+    /// this host.
+    Site, r"^(?:https://)?[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::\d+)?/?$",
+    "a host like 'kan.example.com' or 'https://kan.example.com'"
+);
+pattern_string!(
+    /// A GitHub repository, `owner/name`.
+    GitHubRepo, r"^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$", "a GitHub repo like 'org/name'"
 );
 pattern_string!(
     /// Git commit hash, short or full.
@@ -150,7 +173,14 @@ pub struct WorkflowConfig {
     pub docs: DocsRepo,
     pub repos: NonEmpty<Repo>,
     pub layers: NonEmpty<Layer>,
-    pub jira: Jira,
+    /// The issue tracker requirements and bugs come from (`kind: jira | kan | linear | github |
+    /// none`). Leave it out, with no `jira:` either, for no tracker.
+    #[serde(default)]
+    pub tracker: Option<Tracker>,
+    /// Legacy Jira settings, from before `tracker:`. Still read; `tracker:` and an enabled
+    /// `jira:` can't both be on ([`crate::tracker::conflict`]).
+    #[serde(default)]
+    pub jira: Option<Jira>,
     /// Whether sync turns on Claude Code's OS sandbox in the workspace. On by default.
     #[serde(default)]
     pub sandbox: Sandbox,
@@ -191,17 +221,34 @@ pub struct Layer {
     pub repos: NonEmpty<RepoName>,
     /// How contracts in this layer are written, e.g. "Entity diff and an additive migration".
     pub contract: Text,
-    /// Jira title prefix, e.g. "[Backend]".
+    /// Ticket title prefix, e.g. "[Backend]".
     pub surface: Text,
-    #[serde(default)]
-    pub jira_labels: Vec<Text>,
+    /// Tracker labels for this layer's tickets. `jiraLabels` is the older name, still read.
+    #[serde(default, alias = "jiraLabels")]
+    pub labels: Vec<Text>,
 }
 
+/// The `tracker:` block: which issue tracker the project uses, tagged by `kind`. Each backend's
+/// fields sit beside `kind`, and each has its own `enabled` (default true), so a filled-in block
+/// can be switched off without deleting it. Behaviour per backend lives in [`crate::tracker`].
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Tracker {
+    /// No tracker: the skills work from pasted text and end with a to-do list.
+    #[serde(rename = "none")]
+    Off,
+    Jira(Jira),
+    Kan(Kan),
+    Linear(Linear),
+    GitHub(GitHub),
+}
+
+/// Jira Cloud (`kind: jira`, or the legacy top-level `jira:`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Jira {
     /// When false, nothing reads or writes Jira: skills take pasted ticket text and end with a
-    /// "Jira to-do" list instead, and `aiwf jira` refuses to run. Defaults to true.
+    /// "tracker to-do" list instead, and `aiwf issue` refuses to run. Defaults to true.
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
     pub site: Text,
@@ -212,6 +259,50 @@ pub struct Jira {
     pub issue_types: IssueTypes,
     pub links: LinkTypes,
     pub clarification_status: Text,
+}
+
+/// A Kan board (`kind: kan`), through Kan's REST API v1. The token is `$AIWF_KAN_TOKEN`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Kan {
+    #[serde(default = "enabled_by_default")]
+    pub enabled: bool,
+    /// The Kan instance, e.g. `https://hasthiya-kan.vercel.app`.
+    pub site: Site,
+    /// The board's public id, from its URL (`/boards/<id>`).
+    pub board: KanId,
+    /// The list new cards go into unless `--status` names another.
+    pub default_list: Text,
+    /// The list for "waiting on answers to open questions".
+    pub clarification_list: Text,
+}
+
+/// A Linear team (`kind: linear`), through Linear's GraphQL API. The token is `$AIWF_LINEAR_TOKEN`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Linear {
+    #[serde(default = "enabled_by_default")]
+    pub enabled: bool,
+    /// The team issues are created in and listed from.
+    pub team: TeamKey,
+    /// The workflow state new issues start in. Leave it out for the team's default.
+    #[serde(default)]
+    pub default_state: Option<Text>,
+    /// The workflow state for "waiting on answers to open questions".
+    pub clarification_state: Text,
+}
+
+/// GitHub Issues on one repo (`kind: github`). The token is `$AIWF_GITHUB_TOKEN`, else
+/// `gh auth token`. Issues have only open and closed states, so "waiting on answers" is a label.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GitHub {
+    #[serde(default = "enabled_by_default")]
+    pub enabled: bool,
+    /// The repo whose issues the project uses, `owner/name`.
+    pub repo: GitHubRepo,
+    /// The label for "waiting on answers to open questions".
+    pub clarification_label: Text,
 }
 
 fn enabled_by_default() -> bool {
@@ -266,7 +357,7 @@ pub struct UserConfig {
     pub jira: Option<JiraUser>,
 }
 
-/// Who `aiwf jira` acts as.
+/// Who `aiwf issue` acts as in a Jira project.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct JiraUser {
@@ -301,9 +392,9 @@ pub struct PrdHeader {
     pub area: Slug,
     pub title: Text,
     pub status: DocStatus,
-    /// Jira tickets whose requirements this PRD records.
+    /// Tracker issues whose requirements this PRD records.
     #[serde(default)]
-    pub sources: Vec<JiraKey>,
+    pub sources: Vec<IssueKey>,
 }
 
 /// The PRD a spec builds on: its area, and each in-scope requirement with the hash of its text
@@ -328,7 +419,7 @@ pub struct DeferredBr {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct SpecHeader {
-    pub key: JiraKey,
+    pub key: IssueKey,
     pub title: Text,
     pub status: DocStatus,
     /// `feature` (from `/spec`) or `bug` (from `/bug-spec`). Defaults to `feature`.
@@ -381,7 +472,7 @@ pub enum TicketType {
     Bug,
 }
 
-/// Header of `specs/<KEY>-<slug>/tickets/NN-<slug>.md`. The body becomes the Jira description.
+/// Header of `specs/<KEY>-<slug>/tickets/NN-<slug>.md`. The body becomes the issue description.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct TicketHeader {
@@ -400,7 +491,8 @@ pub struct TicketHeader {
     pub blocked_by: Vec<TicketRef>,
     /// Hash of the spec it was written from (`aiwf hash spec <KEY>`). A changed spec makes it stale.
     pub spec_hash: ContentHash,
-    /// Written back by the push script.
-    #[serde(default)]
-    pub jira_key: Option<JiraKey>,
+    /// The ticket's issue in the tracker, written back when it's pushed. `jiraKey` is the older
+    /// name, still read.
+    #[serde(default, alias = "jiraKey")]
+    pub issue_key: Option<IssueKey>,
 }

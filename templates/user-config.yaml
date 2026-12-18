@@ -16,8 +16,10 @@ remoteRewrites:
   # - from: "git@github.com:"
   #   to: "https://github.com/"
 
-# Your Jira login, for the `aiwf jira` commands the skills run. The API token goes in the
-# environment, never in this file: export AIWF_JIRA_TOKEN=<token from id.atlassian.com>
+# Your Jira login, for the `aiwf issue` commands the skills run in a Jira project. The API token
+# goes in the environment, never in this file: export AIWF_JIRA_TOKEN=<token from id.atlassian.com>
+# Other trackers need only a token in the environment: AIWF_KAN_TOKEN, AIWF_LINEAR_TOKEN or
+# AIWF_GITHUB_TOKEN.
 # jira:
 #   email: you@company.com
 

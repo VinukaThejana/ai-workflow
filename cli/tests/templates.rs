@@ -55,7 +55,7 @@ fn documents_built_from_the_templates_pass_validation() {
     let ticket = source("skills/tickets/template.md")
         .replace("<layer id from aiwf.yaml, or qa>", "api")
         .replace("<repo name>", "example-api")
-        .replace("[<layer jiraLabels…>, spec-<KEY>]", "[backend, spec-EX-1]")
+        .replace("[<layer labels…>, spec-<KEY>]", "[backend, spec-EX-1]")
         .replace("BR-<n>", "BR-1")
         .replace("S-<n>", "S-1")
         .replace("<from aiwf hash spec <KEY>>", &hash)

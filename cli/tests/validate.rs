@@ -50,7 +50,7 @@ fn reports_every_broken_document_with_a_clear_reason() {
 
     // Schema errors name the file and the field.
     let starts = |prefix: &str| issues.iter().any(|line| line.starts_with(prefix));
-    assert!(starts("specs/AC-13-bad-key/spec.md: key: must be a Jira key like 'PROJ-123' (was \"ac-13\")"), "{issues:#?}");
+    assert!(starts("specs/AC-13-bad-key/spec.md: key: must be an issue key like 'PROJ-123', 'GH-12' or 'DRAFT-1', or a Kan card id like 'u53izm228xhr' (was \"ac-13\")"), "{issues:#?}");
     assert!(starts(&format!("{tickets}/03-qa.md: type: unknown variant `story`")), "{issues:#?}");
 }
 

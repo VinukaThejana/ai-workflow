@@ -22,6 +22,10 @@ The only place you write is the docs repo: `{{docs}}`
 - Architecture map, read it before investigating: `ARCHITECTURE.md`. If it doesn't exist yet, say so; don't invent an architecture.
 - Check your work with `aiwf validate "{{docs}}"`
 
+## Issue tracker
+
+{{tracker_note}}
+
 ## Docs repo git and PRs
 
 You own all routine git and PR work in `{{docs}}` — never interrupt the engineer to switch branches, pull the base branch, run `! aiwf sync`, merge changes, or open a docs PR manually. Use `.aiwf/reference/documents.md` (**Preflight** and **Git and PRs**):

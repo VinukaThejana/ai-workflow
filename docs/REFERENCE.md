@@ -21,16 +21,16 @@ aiwf guard <policy>                       # Pre-tool hook for Claude Code, Gemin
 aiwf docs <subcommand> <policy>           # sync, fetch, pull, push, pr, pr-view for the agent (runs outside the sandbox)
 aiwf repo add [--docs DOCS_REPO] <remote> # safely add a repo to aiwf.yaml (and layers), validate, and sync
 aiwf repo create [--docs DOCS_REPO] <owner/repo> # create a new GitHub repo (private by default) via gh, add to aiwf.yaml, and sync
-aiwf jira …                               # Jira reads and writes for the skills (off while `jira.enabled: false`)
+aiwf issue show|list|comment|transition|create …  # issue tracker reads and writes for the skills (`aiwf jira` is the old name)
 ```
 
-You run `doctor`, `sync`, `update`, `init` and sometimes `validate`. The skills run `hash`, `citations`, `drift`, `jira` and `docs push`, and Claude Code runs `guard`.
+You run `doctor`, `sync`, `update`, `init` and sometimes `validate`. The skills run `hash`, `citations`, `drift`, `issue` and `docs push`, and Claude Code runs `guard`.
 
-`hash`, `citations`, `drift` and `jira` take the docs repo as `--docs <DOCS_REPO>` instead. `<SPEC>` is one spec inside it: its key (`AC-12`) or its folder name under `specs/` (`AC-12-evening-boost`).
+`hash`, `citations`, `drift` and `issue` take the docs repo as `--docs <DOCS_REPO>` instead. `<SPEC>` is one spec inside it: its key (`AC-12`) or its folder name under `specs/` (`AC-12-evening-boost`).
 
 ```sh
 aiwf doctor                                          # this machine, and the project if you're in its docs repo
-aiwf doctor ~/projects/pandyt/workflow/ting/docs     # also the Ting project: repo access, Jira, workspace
+aiwf doctor ~/projects/pandyt/workflow/ting/docs     # also the Ting project: repo access, issue tracker, workspace
 cd ~/projects/pandyt/workflow/ting/docs
 aiwf sync && aiwf validate                           # Ting's workspace, then Ting's documents
 aiwf drift AC-12                                     # one spec, from inside the docs repo
@@ -102,9 +102,48 @@ remoteRewrites:
     to: "git@github.com-pandyt:Edine-Services/"
 ```
 
-To keep a project's workspace somewhere other than the shared default, add `workspaces: { <project>: <path> }` to the same file. The Jira identity goes there too (`jira.email`).
+To keep a project's workspace somewhere other than the shared default, add `workspaces: { <project>: <path> }` to the same file. The Jira identity goes there too (`jira.email`); other trackers need only a token in the environment (see **Issue trackers**).
 
 The longest matching `from` wins. `aiwf sync` clones from the rewritten URL, and it accepts an existing clone whose `origin` is either the rewritten or the canonical URL, so git's own `url.<…>.insteadOf` keeps working too. A starter is in `templates/user-config.yaml`.
+
+## Issue trackers
+
+A project names its tracker in `aiwf.yaml`'s `tracker:` block, tagged by `kind`. Every backend also takes `enabled` (default `true`), so a filled-in block can be switched off. Leave the block out, or write `kind: none`, for no tracker.
+
+| `kind` | Fields | Keys | Status means | Credentials (environment) |
+|---|---|---|---|---|
+| `jira` | `site`, `project`, `intakeProjects`, `issueTypes {epic, task, bug}`, `links {blocks, defect}`, `clarificationStatus` | `AC-12` | the workflow status | `$AIWF_JIRA_TOKEN`, plus `jira.email` in the personal config |
+| `kan` | `site` (e.g. `https://hasthiya-kan.vercel.app`), `board` (public id), `defaultList`, `clarificationList` | the card's public id, e.g. `u53izm228xhr` | the list the card is in | `$AIWF_KAN_TOKEN` (sent as `Authorization: Bearer`) |
+| `linear` | `team` (key, e.g. `ENG`), optional `defaultState`, `clarificationState` | `ENG-123` | the workflow state | `$AIWF_LINEAR_TOKEN` |
+| `github` | `repo` (`owner/name`), `clarificationLabel` | `GH-123` | `open`/`closed`; any other name is a label | `$AIWF_GITHUB_TOKEN`, else `gh auth token` (outside the sandbox only, which can't read `~/.config/gh`) |
+| `none` | | `PROJ-123` or `DRAFT-n` | | |
+
+```yaml
+tracker:
+  kind: kan
+  site: https://hasthiya-kan.vercel.app
+  board: u53izm228xhr
+  defaultList: Backlog
+  clarificationList: Clarification
+```
+
+**Older configs keep working.** A top-level `jira:` block (without `kind`) is read as before, and it's still on unless it says `enabled: false`. It can stay beside `tracker:` only while switched off: two enabled trackers fail to load. A layer's `jiraLabels` is now `labels`, and a ticket's `jiraKey` is now `issueKey`; the old names are still read (writing both is an error).
+
+**Keys are strict per project.** `aiwf validate` checks every PRD `sources:` entry, spec `key:` (and so its `specs/<KEY>-<slug>/` folder) and ticket `issueKey` against the configured tracker's key shape, even when it's switched off, since the documents were written against it. Documents may use `DRAFT-n` until the issue exists; a ticket's `issueKey` must be real. `aiwf issue` refuses any key of another shape before making a request.
+
+**Commands,** all from inside the docs repo or with `--docs <DOCS_REPO>`:
+
+```sh
+aiwf issue show <KEY>                       # title, type, status, labels, description, the last 10 comments
+aiwf issue list [--status <NAME>]           # key, title, status and labels of the project's issues (`--list` works too)
+aiwf issue comment <KEY> --file <md>        # write
+aiwf issue transition <KEY> <NAME>          # write: Jira transition, Kan list, Linear state, GitHub open/closed or a label
+aiwf issue create --summary "<s>" --file <md> [--label <l>]... [--status <NAME>] [--type <name>]   # write; prints the key
+```
+
+Names (statuses, lists, states, labels) match ignoring case, and an unknown one fails with the names that exist. Kan and Linear labels must already exist on the board or team; `--type` is Jira-only. `aiwf doctor` runs the active tracker's own check: the token, plus the Jira project, the Kan board and both configured lists, the Linear team and its states, or the GitHub repo with issues on.
+
+**Adding a tracker:** a config struct and a `Tracker` variant in `schema.rs`, an `impl TrackerBackend` for the struct (name, key style, sandbox hosts, the skills' wording, `connect`) and an `impl IssueTracker` for its client, both in a new `cli/src/tracker/<name>.rs`, plus one arm in `tracker::configured`. Validation, the sandbox, the guard, doctor and the skills pick it up from the traits.
 
 ## Workspace safety (multi-agent)
 
@@ -118,13 +157,13 @@ Inside Claude Code's OS sandbox:
 
 - **Writes:** only the workspace and the docs repo. Within them, nothing in a code repo except its `.codegraph/` index (CodeGraph writes even to answer a query), and nothing sync owns: `.aiwf/` state and policy, `.claude/`, `CLAUDE.md`, `aiwf.yaml`. Each repo's entries are listed one by one and refreshed on every sync, and the Edit permission rules use the same list: Claude Code adds Edit denials to the sandbox's, so one rule over a whole repo would make the index read-only too. The cost is that a *new* top-level file in a repo isn't covered until the next sync. Existing files always stay read-only.
 - **Reads:** not the secret files sync finds in the clones (the `deny` patterns, expanded into real paths), and not `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh` or `~/.config/aiwf`.
-- **Network:** only the Jira host, and only when Jira is enabled.
+- **Network:** only the active issue tracker's API host: the Jira site, the Kan site, `api.linear.app` or `api.github.com`. None when no tracker is on.
 - **No way around it:** `allowUnsandboxedCommands: false`, `failIfUnavailable: true` and `disableBypassPermissionsMode: "disable"`.
-- **Docs-repo and sync exceptions:** `excludedCommands` holds the six exact commands `aiwf docs <sync|fetch|pull|push|pr|pr-view> <workspace>/.aiwf/guard.json` plus `aiwf repo add --docs <docs>` and `aiwf repo create --docs <docs>`, so only those standalone calls run outside the sandbox with your SSH keys, `gh` auth and network. Claude Code keeps a call sandboxed when anything is chained to it. Every git call runs with hooks off (`core.hooksPath=/dev/null`), refuses the base branch on push/PR and never forces. What they trust is write-locked: the policy file, `aiwf.yaml`, and the docs repo's `.git/config` and `.git/hooks`. `aiwf repo add` and `aiwf repo create` touch only `repos:` and requested `layers[].repos` (verifying `sandbox`, `deny`, `workspace`, `jira` and `docs` are unchanged) and are **never** auto-approved by the guard, so Claude Code always prompts the engineer to confirm the exact repo before running (`aiwf repo create` defaults to `--visibility private`). `aiwf docs pr` reads its title and body from `<workspace>/.aiwf/pr.md` (writable inside the workspace, never committed) and cleans it up after creating or updating the PR; if `gh` isn't installed or logged in, the push still succeeds and prints GitHub's create-PR link. An organization that enforces the sandbox through managed settings ignores a workspace's `excludedCommands`; then `/workspace-sync` falls back to asking the engineer to run `! aiwf sync`.
+- **Docs-repo and sync exceptions:** `excludedCommands` holds the six exact commands `aiwf docs <sync|fetch|pull|push|pr|pr-view> <workspace>/.aiwf/guard.json` plus `aiwf repo add --docs <docs>` and `aiwf repo create --docs <docs>`, so only those standalone calls run outside the sandbox with your SSH keys, `gh` auth and network. Claude Code keeps a call sandboxed when anything is chained to it. Every git call runs with hooks off (`core.hooksPath=/dev/null`), refuses the base branch on push/PR and never forces. What they trust is write-locked: the policy file, `aiwf.yaml`, and the docs repo's `.git/config` and `.git/hooks`. `aiwf repo add` and `aiwf repo create` touch only `repos:` and requested `layers[].repos` (verifying `sandbox`, `deny`, `workspace`, `tracker`, the legacy `jira` and `docs` are unchanged) and are **never** auto-approved by the guard, so Claude Code always prompts the engineer to confirm the exact repo before running (`aiwf repo create` defaults to `--visibility private`). `aiwf docs pr` reads its title and body from `<workspace>/.aiwf/pr.md` (writable inside the workspace, never committed) and cleans it up after creating or updating the PR; if `gh` isn't installed or logged in, the push still succeeds and prints GitHub's create-PR link. An organization that enforces the sandbox through managed settings ignores a workspace's `excludedCommands`; then `/workspace-sync` falls back to asking the engineer to run `! aiwf sync`.
 - **Git:** the guard allows branching (including safe merged-only `branch -d`), staging, committing, merging and non-destructive stashing (`push`/`pop`/`apply`/`list`/`show`, never `drop`/`clear`) in the docs repo only; in the code repos git stays read-only, and the sandbox write-locks their `.git` too.
 - **No prompts inside the sandbox:** `autoAllowBashIfSandboxed: true`, since the sandbox is what keeps those commands in bounds.
 
-**Approvals.** The guard also approves the workflow's own commands, so they run without a prompt with the sandbox on or off: `aiwf validate`, `hash`, `citations`, `drift`, `sync`, `jira … show` and the six exact `aiwf docs <sync|fetch|pull|push|pr|pr-view> <policy>` calls; `codegraph explore`, `node`, `callers` and `impact`; and any git call the guard allows (read-only git, and the docs repo's safe local git). It approves only when every part is one of these, joined by `&&`, with no `-c` or other git global option but `-C`, no `--output`, `-O`, `--ext-diff` or `--textconv`, no leading `VAR=value`, and nothing outside quotes that pipes, redirects, substitutes or chains (`|`, `;`, `&`, `>`, `<`, `$`, backticks, parentheses, backslashes). Anything else gets Claude Code's normal prompt; Jira writes always do, because the client sees them. Claude Code's deny and ask rules apply over an approval.
+**Approvals.** The guard also approves the workflow's own commands, so they run without a prompt with the sandbox on or off: `aiwf validate`, `hash`, `citations`, `drift`, `sync`, `issue … show`, `issue … list` (and the same under the old name `jira`) and the six exact `aiwf docs <sync|fetch|pull|push|pr|pr-view> <policy>` calls; `codegraph explore`, `node`, `callers` and `impact`; and any git call the guard allows (read-only git, and the docs repo's safe local git). It approves only when every part is one of these, joined by `&&`, with no `-c` or other git global option but `-C`, no `--output`, `-O`, `--ext-diff` or `--textconv`, no leading `VAR=value`, and nothing outside quotes that pipes, redirects, substitutes or chains (`|`, `;`, `&`, `>`, `<`, `$`, backticks, parentheses, backslashes). Anything else gets Claude Code's normal prompt; tracker writes (`comment`, `transition`, `create`) always do, whatever the backend, because the client sees them. Claude Code's deny and ask rules apply over an approval.
 
 Permission deny rules repeat the read and edit limits for Claude's own Read and Edit tools, which the sandbox doesn't cover. `aiwf guard` auto-detects Claude Code (`PreToolUse`), Gemini CLI (`BeforeTool`) and Antigravity (`PreToolUse` camelCase) payloads on stdin: in Gemini CLI and Antigravity it enforces the same secret-read and code-repo/protected-file write blocks on file tools too, while remaining advisory string-parsing for shell commands (Claude Code's OS sandbox is the OS-level boundary).
 
@@ -139,7 +178,7 @@ Git calls pass `--`/`--end-of-options` before any value from config, and SSH run
 | Skill | Does |
 |---|---|
 | `/ask` | A developer's question about how the platform works, on any branch or environment → a cited answer in chat; offers an `ARCHITECTURE.md` correction when the answer shows the map is wrong or missing something, and names `/prd` or `/bug-spec` when the conversation turns into work; started in the same session, they pick up from its findings. Writes nothing else |
-| `/prd` | Requirement (Jira ticket, notes, conversation) → a new or amended **area PRD**, in business language, through question rounds, then a fresh review |
+| `/prd` | Requirement (tracker issue, notes, conversation) → a new or amended **area PRD**, in business language, through question rounds, then a fresh review |
 | `/spec` | Approved PRD requirements → a **contract-first spec**: one contract per layer, scenarios tied to requirements, repo pins, hash pins, citations check, fresh review |
 | `/bug-spec` | Bug report → evidenced root cause, the PRD rule it breaks (or a small amendment), the fix per layer, and a regression test that fails today |
 | `/tickets` | Approved spec → one self-contained markdown ticket per repo and layer (contract copied in, acceptance criteria from scenarios), plus the QA ticket; runs drift first; updates existing tickets when the spec changed |
@@ -148,11 +187,11 @@ Git calls pass `--`/`--end-of-options` before any value from config, and SSH run
 
 **Fresh review:** each authoring skill ends by handing the finished document's path to the `fresh-reviewer` agent (`.claude/agents/fresh-reviewer.md`, read-only tools). It starts with no conversation context, so it reviews what's written, not what was meant. Each round uses a new agent, at most 3 rounds, and an open question with an owner isn't a finding.
 
-Shared reference the skills follow (document conventions and size tiers, question rounds, fresh review, Jira rules, reading other branches) is written to `<workspace>/.aiwf/reference/`, from `skills/_reference/`. Skills refer to ARCHITECTURE.md sections **by heading** (`documents.md` lists them), so the skills hold no project-specific detail.
+Shared reference the skills follow (document conventions and size tiers, question rounds, fresh review, tracker rules, reading other branches) is written to `<workspace>/.aiwf/reference/`, from `skills/_reference/`. Skills refer to ARCHITECTURE.md sections **by heading** (`documents.md` lists them), so the skills hold no project-specific detail.
 
-**Jira** is off for Ting (`jira.enabled: false`): sync installs a Jira-off `jira.md`, so the skills take pasted ticket text, use `DRAFT-n` keys when there's no ticket, write tickets as markdown in the spec folder, and end each session with a **Jira to-do** list for the engineer. `aiwf jira` refuses to run. When enabled, every Jira write goes through `aiwf jira`, acting as the engineer (`jira.email` plus `$AIWF_JIRA_TOKEN`), and the skills show each write's exact text first.
+**The tracker reference** (`tracker.md`) is rendered for the project's tracker: its name, key shape, credentials, what it calls a status (Kan: list; Linear and GitHub: state) and its clarification status, list, state or label. With no tracker on, sync installs the offline `tracker.md` instead: the skills take pasted ticket text, use `DRAFT-n` keys when there's no ticket, write tickets as markdown in the spec folder, and end each session with a **tracker to-do** list for the engineer, and `aiwf issue` refuses to run. With one on, every tracker write goes through `aiwf issue`, acting as the engineer, and the skills show each write's exact text first.
 
-Skill sources live in `skills/<name>/` and are compiled into `aiwf` (`cli/src/skills.rs` lists them). Each sync writes them to both `<workspace>/.agents/skills/` (cross-agent standard for Gemini CLI, Antigravity, Codex, Cursor, OpenCode…, with Claude-only `disable-model-invocation:` stripped) and `<workspace>/.claude/skills/` (Claude Code), fills in `{{project}}`, `{{docs}}`, `{{workspace}}`, `{{base_branch}}`, `{{clarification_status}}` and `{{sync_step}}`, and removes skills a previous sync installed that this binary no longer ships (recorded in `.aiwf/skills.json`). Hand-added skills in either folder are never touched. The `fresh-reviewer` prompt is written to both `<workspace>/.aiwf/reference/fresh-reviewer.md` (for any agent) and `<workspace>/.claude/agents/fresh-reviewer.md` (for Claude Code). To change a skill, edit `skills/`, rebuild, and sync.
+Skill sources live in `skills/<name>/` and are compiled into `aiwf` (`cli/src/skills.rs` lists them). Each sync writes them to both `<workspace>/.agents/skills/` (cross-agent standard for Gemini CLI, Antigravity, Codex, Cursor, OpenCode…, with Claude-only `disable-model-invocation:` stripped) and `<workspace>/.claude/skills/` (Claude Code), fills in the placeholders `cli/src/skills.rs` lists (`PLACEHOLDERS`: the project, paths, base branch, sync step, and the tracker's words), and removes skills a previous sync installed that this binary no longer ships (recorded in `.aiwf/skills.json`). Hand-added skills in either folder are never touched. The `fresh-reviewer` prompt is written to both `<workspace>/.aiwf/reference/fresh-reviewer.md` (for any agent) and `<workspace>/.claude/agents/fresh-reviewer.md` (for Claude Code). To change a skill, edit `skills/`, rebuild, and sync.
 
 ## Workspace instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`)
 
@@ -186,7 +225,8 @@ cli/                   the `aiwf` Rust crate
   src/release.rs       versions, the newest release, aiwf update
   src/doctor.rs        aiwf doctor
   src/guard.rs         aiwf guard
-  src/jira.rs          aiwf jira
+  src/tracker/         aiwf issue: the TrackerBackend and IssueTracker traits (mod.rs), the shared
+                       HTTP client, and one module per backend: jira, kan, linear, github
   tests/               focused tests, with fixtures for a made-up "acme" project
 templates/             what aiwf init writes (aiwf.yaml, ARCHITECTURE.md, CODEOWNERS, the docs-check.yml CI
                        check), user-config.yaml for `aiwf init --user`, and the workspace CLAUDE.md

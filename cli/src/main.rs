@@ -52,7 +52,7 @@ Joining a project? Clone its docs repo instead; everything is already there.")]
         #[arg(default_value = ".", value_name = "DOCS_REPO", help = DOCS_REPO_HELP)]
         docs: PathBuf,
         /// Write your personal config template (~/.config/aiwf/config.yaml, or $AIWF_CONFIG)
-        /// instead. Needed only for an SSH alias, Jira, or a workspace in another place.
+        /// instead. Needed only for an SSH alias, a Jira login, or a workspace in another place.
         #[arg(long, conflicts_with = "docs")]
         user: bool,
     },
@@ -103,7 +103,7 @@ The workspace it fills is the `workspace` in that repo's aiwf.yaml (or your pers
     #[command(after_help = "\
 Examples:
   aiwf doctor                                         this machine; inside a docs repo, that project too
-  aiwf doctor ~/projects/pandyt/workflow/acme/docs    also the acme project: repo access, Jira, workspace")]
+  aiwf doctor ~/projects/pandyt/workflow/acme/docs    also the acme project: repo access, issue tracker, workspace")]
     Doctor {
         /// The project's docs repo: the folder with aiwf.yaml. Leave it out to check this
         /// machine, plus the docs repo you're in, if any.
@@ -149,24 +149,31 @@ Examples:
     Drift {
         #[arg(long, default_value = ".", value_name = "DOCS_REPO", help = DOCS_REPO_HELP)]
         docs: PathBuf,
-        /// One spec: its Jira key (e.g. AC-12) or its folder name under specs/ (e.g.
+        /// One spec: its key (e.g. AC-12) or its folder name under specs/ (e.g.
         /// AC-12-evening-boost).
         spec: String,
     },
-    /// Read and write Jira for the skills. Writes act as you: your personal config's
-    /// `jira.email` plus an API token in $AIWF_JIRA_TOKEN.
-    #[command(after_help = "\
-The docs repo's aiwf.yaml gives the Jira site and project key.
+    /// Read and write the project's issue tracker for the skills: Jira, Kan, Linear or GitHub
+    /// Issues, as the `tracker:` block (or legacy `jira:`) in aiwf.yaml says. Writes act as you.
+    /// `aiwf jira` is the older name, and works the same.
+    #[command(alias = "jira", after_help = "\
+Credentials, by tracker:
+  jira     $AIWF_JIRA_TOKEN, plus `jira.email` in your personal config
+  kan      $AIWF_KAN_TOKEN
+  linear   $AIWF_LINEAR_TOKEN
+  github   $AIWF_GITHUB_TOKEN (or `gh auth token`)
 
 Examples, from inside the docs repo:
-  aiwf jira show AC-12
-  aiwf jira comment AC-12 --file comment.md
-  aiwf jira create --summary \"Evening boost\" --file ticket.md --label backend")]
-    Jira {
+  aiwf issue show AC-12
+  aiwf issue list --status \"In Progress\"
+  aiwf issue comment AC-12 --file comment.md
+  aiwf issue transition AC-12 CLARIFICATION
+  aiwf issue create --summary \"Evening boost\" --file ticket.md --label backend")]
+    Issue {
         #[arg(long, default_value = ".", value_name = "DOCS_REPO", help = DOCS_REPO_HELP)]
         docs: PathBuf,
         #[command(subcommand)]
-        action: JiraCmd,
+        action: IssueCmd,
     },
 }
 
@@ -305,43 +312,41 @@ enum HashCmd {
     Spec { spec: String },
 }
 
+/// Every KEY is checked against the project's tracker key style before any request, so nothing
+/// else ever reaches a tracker URL.
 #[derive(Subcommand)]
-enum JiraCmd {
-    /// Print an issue as markdown: summary, type, status, labels, description, recent comments.
-    Show {
-        #[arg(value_parser = jira_key)]
-        key: String,
+enum IssueCmd {
+    /// Print an issue as markdown: title, type, status, labels, description, recent comments.
+    Show { key: String },
+    /// List the project's issues (key, title, status, labels), to find a key.
+    List {
+        /// Only issues in this status (Kan: list; Linear: state; GitHub: open, closed, all or a label).
+        #[arg(long, visible_alias = "list")]
+        status: Option<String>,
     },
     /// Add a comment from a markdown file.
     Comment {
-        #[arg(value_parser = jira_key)]
         key: String,
         #[arg(long)]
         file: PathBuf,
     },
-    /// Move an issue to the named status, e.g. CLARIFICATION.
-    Transition {
-        #[arg(value_parser = jira_key)]
-        key: String,
-        status: String,
-    },
-    /// Create an issue in the project's Jira project from a markdown file; prints its key.
+    /// Move an issue to the named status (Kan: list; Linear: state; GitHub: open, closed or a label).
+    Transition { key: String, status: String },
+    /// Create an issue from a markdown file; prints its key.
     Create {
         #[arg(long)]
         summary: String,
         #[arg(long)]
         file: PathBuf,
-        /// Issue type name as Jira knows it.
-        #[arg(long = "type", default_value = "Task")]
-        issue_type: String,
+        /// Issue type name, for Jira (defaults to `jira.issueTypes.task`). Other trackers refuse it.
+        #[arg(long = "type")]
+        issue_type: Option<String>,
         #[arg(long = "label")]
         labels: Vec<String>,
+        /// Where the issue starts (Kan: list, default `kan.defaultList`; Linear: state).
+        #[arg(long, visible_alias = "list")]
+        status: Option<String>,
     },
-}
-
-/// Accepts only a well-formed Jira key, so nothing else ever reaches a Jira URL.
-fn jira_key(value: &str) -> Result<String, String> {
-    aiwf::schema::JiraKey::try_from(value.to_owned()).map(String::from)
 }
 
 fn main() -> ExitCode {
@@ -374,7 +379,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Cmd::Jira { docs, action } => match jira(&docs, action) {
+        Cmd::Issue { docs, action } => match issue(&docs, action) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("error   {error:#}");
@@ -461,23 +466,34 @@ fn drift(docs: &Path, spec: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn jira(docs: &Path, action: JiraCmd) -> anyhow::Result<()> {
+/// Runs one `aiwf issue` command against the project's tracker.
+fn issue(docs: &Path, action: IssueCmd) -> anyhow::Result<()> {
+    use aiwf::tracker::{NewIssue, check_issue_key, render_issue, render_list};
     let config = load_workflow_config(docs).map_err(|issue| anyhow::anyhow!("{issue}"))?;
     let user = load_user_config(&user_config_path()).map_err(|issue| anyhow::anyhow!("{issue}"))?;
-    let client = aiwf::jira::Jira::connect(&config, &user)?;
+    let client = aiwf::tracker::connect(&config, &user)?;
+    let backend = aiwf::tracker::active(&config).expect("connect succeeded, so a tracker is on");
     let read = |file: &Path| std::fs::read_to_string(file).map_err(|error| anyhow::anyhow!("can't read {}: {error}", file.display()));
     match action {
-        JiraCmd::Show { key } => print!("{}", client.show(&key)?),
-        JiraCmd::Comment { key, file } => {
+        IssueCmd::Show { key } => {
+            check_issue_key(backend, &key)?;
+            print!("{}", render_issue(&client.show(&key)?, backend.status_word()));
+        }
+        IssueCmd::List { status } => print!("{}", render_list(&client.list(status.as_deref())?, backend.status_word())),
+        IssueCmd::Comment { key, file } => {
+            check_issue_key(backend, &key)?;
             client.comment(&key, &read(&file)?)?;
             println!("commented on {key}");
         }
-        JiraCmd::Transition { key, status } => {
+        IssueCmd::Transition { key, status } => {
+            check_issue_key(backend, &key)?;
             client.transition(&key, &status)?;
             println!("{key} → {status}");
         }
-        JiraCmd::Create { summary, file, issue_type, labels } => {
-            println!("{}", client.create(&config, &issue_type, &summary, &read(&file)?, &labels)?);
+        IssueCmd::Create { summary, file, issue_type, labels, status } => {
+            let body = read(&file)?;
+            let issue = NewIssue { summary: &summary, body: &body, issue_type: issue_type.as_deref(), labels: &labels, status: status.as_deref() };
+            println!("{}", client.create(&issue)?);
         }
     }
     Ok(())

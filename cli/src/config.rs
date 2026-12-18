@@ -13,8 +13,9 @@ pub const CONFIG_FILE: &str = "aiwf.yaml";
 /// The name `aiwf.yaml` had before the docs repo was renamed from "specs repo".
 const OLD_CONFIG_FILE: &str = "workflow.yaml";
 
-/// Reads and schema-checks `aiwf.yaml` from the root of a docs repo. A repo still on the old
-/// layout gets the exact renames to make instead of a bare "not found".
+/// Reads and schema-checks `aiwf.yaml` from the root of a docs repo, including that at most one
+/// tracker is on. A repo still on the old layout gets the exact renames to make instead of a bare
+/// "not found".
 pub fn load_workflow_config(docs_root: &Path) -> Result<WorkflowConfig, Issue> {
     let text = std::fs::read_to_string(docs_root.join(CONFIG_FILE)).map_err(|_| {
         if docs_root.join(OLD_CONFIG_FILE).is_file() {
@@ -28,7 +29,11 @@ pub fn load_workflow_config(docs_root: &Path) -> Result<WorkflowConfig, Issue> {
         }
     })?;
     check_required_version(&text)?;
-    parse_yaml(&text).map_err(|message| Issue::error(CONFIG_FILE, message))
+    let config: WorkflowConfig = parse_yaml(&text).map_err(|message| Issue::error(CONFIG_FILE, message))?;
+    match crate::tracker::conflict(&config) {
+        Some(message) => Err(Issue::error(CONFIG_FILE, message)),
+        None => Ok(config),
+    }
 }
 
 /// Checks `aiwf:` (the oldest aiwf the project works with) before the schema, so a config written

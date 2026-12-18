@@ -53,7 +53,7 @@ Prefer to do it yourself? See [Manual setup](#manual-setup).
    | split an approved spec into work | `/tickets AC-12` | one ticket per repo, plus a QA ticket, and a ready-for-review PR |
    | change an approved spec because the build showed it must differ | `/amend AC-12 the boost needs a cap field because…` | the spec change as a Decision, carried into every affected ticket, and an amendment PR |
 
-   Each skill asks you questions in rounds, each with a recommended answer; reply "yes" to accept it. It ends with a fresh-eyes review and opens/updates the docs PR for you. No Jira ticket yet? It uses a `DRAFT-1`-style key. You can also ask the agent in plain chat to *"address the PR review comments"*, *"update from main"* / *"merge with `<teammate>`'s branch"*, *"switch to `<other feature>`"*, or *"add/create repo `<owner>/<repo>`"*.
+   Each skill asks you questions in rounds, each with a recommended answer; reply "yes" to accept it. It ends with a fresh-eyes review and opens/updates the docs PR for you. No ticket yet? It uses a `DRAFT-1`-style key. The project's issue tracker (Jira, Kan, Linear, GitHub Issues, or none) is set in `aiwf.yaml`'s `tracker:` block; the skills read and update it with `aiwf issue`, and ask you before every write. You can also ask the agent in plain chat to *"address the PR review comments"*, *"update from main"* / *"merge with `<teammate>`'s branch"*, *"switch to `<other feature>`"*, or *"add/create repo `<owner>/<repo>`"*.
 3. **Review and merge:** a teammate reviews the PR that the agent opened, and merging approves it.
 
 Good to know:
@@ -124,7 +124,7 @@ aiwf sync       # in each docs repo, so its workspace gets the new skills
 | **Spec** | *How* to build it: one contract per layer, plus scenarios that prove each BR |
 | **Layer** | A kind of contract, set in `aiwf.yaml`: database, API, mobile app… Each ticket belongs to one layer |
 | **Ticket** | One repo's share of a spec, with its contract copied in, so a developer needs nothing else |
-| **Key** | The Jira key a document is filed under (`AC-12`), or `DRAFT-n` before there is one |
+| **Key** | The tracker key a document is filed under (`AC-12` in Jira or Linear, `GH-12` in GitHub Issues, a Kan card id like `u53izm228xhr`), or `DRAFT-n` before there is one |
 | **Tier** | The size of a change: **0** (no documents), **Lite** (small spec, at most two tickets) or **Full** |
 | **Architecture map** | `ARCHITECTURE.md` (+ `architecture/`): how the project fits together, with its hard rules. The skills read it first |
 | **Pin** | A spec records the commits and requirement text it was written from, so aiwf can tell when either changes |

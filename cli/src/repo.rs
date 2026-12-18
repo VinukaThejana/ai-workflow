@@ -1,6 +1,6 @@
 //! `aiwf repo add`: safely adds a repo to a project's `aiwf.yaml` (and optionally to existing
-//! layers) without touching any security-critical setting (`sandbox`, `deny`, `workspace`, `jira`,
-//! `docs`), validates the result, and syncs the workspace so the new clone is immediately usable.
+//! layers) without touching any security-critical setting (`sandbox`, `deny`, `workspace`, `tracker`,
+//! the legacy `jira`, `docs`), validates the result, and syncs the workspace so the new clone is immediately usable.
 
 use crate::config::{CONFIG_FILE, load_workflow_config};
 use crate::docs::{GhRunner, run_gh};
@@ -436,6 +436,7 @@ fn verify_security_invariants(
         || before.project != after.project
         || before.workspace != after.workspace
         || before.docs != after.docs
+        || before.tracker != after.tracker
         || before.jira != after.jira
         || before.sandbox != after.sandbox
         || before.deny != after.deny

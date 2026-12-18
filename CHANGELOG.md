@@ -2,6 +2,29 @@
 
 Each release is a `vX.Y.Z` tag. `aiwf update` installs the newest one; then run `aiwf sync` in each docs repo, so its workspace gets the new skills. A **Breaking** entry says exactly what to change in a docs repo; raise its `aiwf:` line in the same PR.
 
+## 0.6.0 (2026-12-18)
+
+Added:
+- **Pluggable issue trackers.** `aiwf.yaml` takes a `tracker:` block tagged by `kind`: `jira`, `kan` (Kan boards, REST API v1), `linear` (GraphQL API), `github` (GitHub Issues) or `none`. Every backend takes `enabled`. Tokens come from the environment: `$AIWF_JIRA_TOKEN` (plus `jira.email` in the personal config), `$AIWF_KAN_TOKEN`, `$AIWF_LINEAR_TOKEN`, or `$AIWF_GITHUB_TOKEN` (falling back to `gh auth token`). Fields per backend are in `templates/aiwf.yaml` and `docs/REFERENCE.md` § Issue trackers. Using `tracker:` needs this aiwf, so raise the project's `aiwf:` line to `"0.6.0"` in the same PR.
+  - Kan: `site`, `board` (the board's public id), `defaultList`, `clarificationList`. Keys are card public ids like `u53izm228xhr`, and a card's list is its status.
+  - Linear: `team`, optional `defaultState`, `clarificationState`. Keys like `ENG-123`.
+  - GitHub Issues: `repo` (`owner/name`), `clarificationLabel`. Keys like `GH-123`; `open`/`closed` set the state, and any other status name is a label.
+- `aiwf issue show|list|comment|transition|create` works against whichever tracker is configured. `list [--status <name>]` is new, and finds an issue's key. `create` takes `--status` (alias `--list`) to choose where the issue starts. Status, list, state and label names match ignoring case, and an unknown name fails with the names that exist.
+- `aiwf validate` holds each project to its tracker's key shape: PRD `sources:`, spec `key:` (and so the `specs/<KEY>-<slug>/` folder) and ticket `issueKey`. `DRAFT-n` stays valid for documents until the issue exists.
+- `aiwf doctor` runs the active tracker's own check: the token, plus the Jira project, the Kan board and both configured lists, the Linear team and its states, or the GitHub repo with issues on.
+- The workspace sandbox lets the shell reach only the active tracker's API host. The guard auto-approves `aiwf issue show` and `list`, and always asks before `comment`, `transition` and `create`, whatever the backend. `aiwf repo add`/`create` refuse any edit that changes `tracker:` (or the legacy `jira:`).
+- The docs repo's git and PR lifecycle is the agent's job: `aiwf docs sync|fetch|pull|push|pr|pr-view <policy>` sync the workspace and fetch the docs repo, fast-forward branches, push, create or update the docs PR with `gh` (from `<workspace>/.aiwf/pr.md`), and read its status, CI checks and review comments. Each is an exact sandbox exception; pushes refuse the base branch and never force.
+- `aiwf repo add <remote>` and `aiwf repo create <owner/repo>` (private by default, through `gh`) add a repo to `aiwf.yaml` and, optionally, to existing layers. They then validate the config and sync the workspace. They change only `repos:` and the named `layers[].repos`, and the guard never auto-approves them, so the engineer confirms the exact repo.
+- aiwf works with other coding agents. Sync writes the same instructions to `AGENTS.md`, `CLAUDE.md` and `GEMINI.md`, installs skills into `.agents/skills/` as well as `.claude/skills/`, and hooks `aiwf guard` into Gemini CLI (`.gemini/settings.json`) and Antigravity (`.agents/hooks.json`). `aiwf doctor` reports which agent CLIs and whether `gh` is installed and signed in.
+
+Changed:
+- `aiwf jira …` is now another name for `aiwf issue …`, so existing commands and skills keep working.
+- The skills say "tracker" instead of Jira. The shared reference is `tracker.md` (offline variant: `tracker-off.md`), rendered with the configured tracker's name, keys, credentials and clarification status, list, state or label. The offline hand-off is now the **tracker to-do**.
+- A layer's `jiraLabels` is now `labels`, and a ticket's `jiraKey` is now `issueKey`. The old names are still read; writing both is an error.
+- The onboarding docs (README, INSTALL) cover `gh`, docs PRs, merge conflicts, `aiwf repo add/create` and the tracker tokens.
+
+Compatibility: existing `aiwf.yaml` files need no change. A top-level `jira:` block is read as before and is still on unless it says `enabled: false`. It may stay beside `tracker:` only while switched off; two enabled trackers fail to load. Run `aiwf sync` after updating, so the workspace gets the new skills, settings and `tracker.md`.
+
 ## 0.5.0 (2026-12-08)
 
 Changed:

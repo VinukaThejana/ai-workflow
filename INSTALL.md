@@ -55,7 +55,8 @@ Ask the person one question: are they **joining** a project that already has a d
 
 6. **Personal config, only if needed.** Most people need none. Write it with `aiwf init --user` (it lands at `~/.config/aiwf/config.yaml`), keep only what applies, and delete the rest:
    - `remoteRewrites`: when they use an SSH host alias (step 2). Add one rewrite for the project's GitHub org, and one for `ssh://git@github.com/`, so `aiwf update` works.
-   - `jira.email`: only when the project has Jira on. **Person:** they create an API token at https://id.atlassian.com/manage-profile/security/api-tokens and add `export AIWF_JIRA_TOKEN=…` to their shell profile.
+   - `jira.email`: only when the project's tracker is Jira. **Person:** they create an API token at https://id.atlassian.com/manage-profile/security/api-tokens and add `export AIWF_JIRA_TOKEN=…` to their shell profile.
+   - Other trackers need no personal config, only a token in the shell profile. **Person:** for Kan, an API key from Kan's settings as `export AIWF_KAN_TOKEN=…`; for Linear, a personal API key (Settings → Security & access) as `export AIWF_LINEAR_TOKEN=…`; for GitHub Issues, a token with access to the issues repo as `export AIWF_GITHUB_TOKEN=…` (outside the sandbox, `gh auth token` is used when it's unset).
    - `workspaces`: when they want a workspace somewhere other than the shared default.
    - **Done when** `aiwf doctor` shows no `fail` line.
 
@@ -84,7 +85,7 @@ Ask the person one question: are they **joining** a project that already has a d
    - every repo the agent may read, with its SSH remote and base branch;
    - the layers, i.e. the kinds of contract a spec defines (db, api, mobile…), and which repos each covers. Draft these from the repos' languages and roles, then confirm;
    - whether the workspace sandbox is on (`sandbox.enabled`). On Linux it needs bubblewrap and socat (**Person**, as in §2a step 2);
-   - whether Jira is on, and if so its site and project key;
+   - which issue tracker the project uses (`tracker.kind`: `jira`, `kan`, `linear`, `github` or `none`), and its fields: the Jira site and project key, the Kan site, board id and list names, the Linear team key and state names, or the GitHub repo and clarification label;
    - where the docs repo will live on GitHub: the owner (an org such as `Edine-Services`, or their account) and the name (default `<project>-docs`).
 2. **Create the docs repo.** Ask before `git init`:
    ```sh
@@ -92,8 +93,8 @@ Ask the person one question: are they **joining** a project that already has a d
    git init -b main
    aiwf init
    ```
-   `aiwf init` writes `aiwf.yaml`, an `ARCHITECTURE.md` skeleton, `prds/`, `specs/`, `architecture/`, `.github/CODEOWNERS` and the CI check, all from the templates built into `aiwf`. Fill `aiwf.yaml` with the step 1 decisions; its comments explain each field. While Jira is off, its block can keep the example values. The untouched template already passes `aiwf validate`, so validation alone doesn't prove you're done.
-   - **Done when** no `example` value is left outside the Jira block, `aiwf validate` reports 0 errors, and `aiwf doctor` reaches every repo.
+   `aiwf init` writes `aiwf.yaml`, an `ARCHITECTURE.md` skeleton, `prds/`, `specs/`, `architecture/`, `.github/CODEOWNERS` and the CI check, all from the templates built into `aiwf`. Fill `aiwf.yaml` with the step 1 decisions; its comments explain each field. The tracker examples stay commented out until you pick one; replace `kind: none` with the chosen block. The untouched template already passes `aiwf validate`, so validation alone doesn't prove you're done.
+   - **Done when** no `example` value is left outside the commented tracker examples, `aiwf validate` reports 0 errors, and `aiwf doctor` reaches every repo.
 3. **Sync,** as in §2a step 3.
 4. **Write the architecture map.** Fill in the `ARCHITECTURE.md` skeleton, with detail in `architecture/<topic>.md`. Keep its seven `##` sections: the skills look them up by heading. Draft it from the code in the workspace, using CodeGraph (`codegraph explore -p <workspace>/<repo> "…"`: `-p` takes the clone's path). Cite each claim as `repo/path:line`, and record each repo's synced commit under `mappedAt:` in the header (from `<workspace>/.aiwf/state.json`).
    **Person:** they review every hard rule. They know facts the code doesn't show, such as which environment serves real customers.

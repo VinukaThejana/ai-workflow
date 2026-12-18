@@ -135,6 +135,10 @@ fn approves_the_workflows_own_commands() {
         ("aiwf validate /docs", WS),
         (r#"aiwf citations --docs "/docs" "/docs/ARCHITECTURE.md""#, WS),
         (r#"aiwf jira --docs "/docs" show AC-12"#, WS),
+        (r#"aiwf issue --docs "/docs" show u53izm228xhr"#, WS),
+        (r#"aiwf issue --docs "/docs" list --status "In Progress""#, WS),
+        ("aiwf issue list", WS),
+        ("aiwf jira --docs /docs list", WS),
         ("aiwf docs sync /ws/acme/.aiwf/guard.json", WS),
         ("aiwf docs fetch /ws/acme/.aiwf/guard.json", WS),
         ("aiwf docs pull /ws/acme/.aiwf/guard.json", WS),
@@ -157,8 +161,14 @@ fn approves_the_workflows_own_commands() {
 #[test]
 fn leaves_everything_else_to_the_permission_prompt() {
     for command in [
-        // Jira writes are seen by the client.
+        // Tracker writes are seen by the client, whatever the backend.
         "aiwf jira --docs /docs comment AC-12 --file note.md",
+        "aiwf jira --docs /docs transition AC-12 CLARIFICATION",
+        "aiwf issue --docs /docs comment u53izm228xhr --file note.md",
+        "aiwf issue --docs /docs transition GH-4 needs-info",
+        r#"aiwf issue --docs /docs create --summary "Boost" --file t.md --label backend"#,
+        "aiwf issue --docs /docs show AC-12 && aiwf issue --docs /docs comment AC-12 --file x.md",
+        "aiwf issue",
         "aiwf docs push /tmp/other-policy.json",
         "aiwf docs pr /tmp/other-policy.json",
         "aiwf docs unknown /ws/acme/.aiwf/guard.json",

@@ -107,7 +107,7 @@ These formats are parsed, so keep them exact. Every list item under Open questio
 - **Scope PRD questions when you can.** In a PRD, give `blocks:` whenever a question affects only some requirements. Other specs in the same area can then go ahead. A spec that relies on a blocked BR is held up *(validated)*.
 - **Nothing is assumed silently.** Every assumption is either a Decision with a source or an Open question with an owner.
 - **When a question is answered, move it:** delete it from Open questions and record the answer as a Decision.
-- **Outside the team:** the developer takes open questions back to the client. While questions are open, the source ticket sits in the clarification status (see `jira.md`).
+- **Outside the team:** the developer takes open questions back to the client. While questions are open, the source issue sits in the tracker's clarification status (see `tracker.md`).
 
 ## Evidence notes
 
@@ -116,7 +116,7 @@ An evidence note records what the code does today, citing `repo/path:line` for e
 ### After `/ask`
 
 When `/prd` or `/bug-spec` starts in a session that already ran `/ask`, that conversation is the starting point, not the evidence:
-- **Source text:** without a ticket, write what the conversation settled (the question, the answers that matter, and what the engineer wants changed or fixed) as the source input file, under a `DRAFT-n` key (`jira.md`).
+- **Source text:** without a ticket, write what the conversation settled (the question, the answers that matter, and what the engineer wants changed or fixed) as the source input file, under a `DRAFT-n` key (`tracker.md`).
 - **Findings:** reuse them to aim the investigation, then re-check each one you rely on. A sync since `/ask` may have moved the code. Copy each into the evidence note with its citation, so `aiwf citations` checks it; a finding on another branch keeps its `(origin/<branch> <commit>)` tag.
 - **Facts already given** (an order id, the environment, a time) don't need asking again.
 

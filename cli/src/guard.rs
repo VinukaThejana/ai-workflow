@@ -266,6 +266,8 @@ fn check_mutation(words: &[String], cwd: &Path, policy: &GuardPolicy) -> Option<
     })
 }
 
+/// `aiwf issue` subcommands that only read the tracker.
+const TRACKER_READS: &[&str] = &["show", "list"];
 /// aiwf subcommands that only read, or (sync) refresh the workspace.
 const AIWF_APPROVED: &[&str] = &["validate", "hash", "citations", "drift", "sync"];
 /// codegraph subcommands that only query the index.
@@ -288,8 +290,11 @@ fn approved(words: &[String], cwd: &Path, policy: &GuardPolicy) -> bool {
     match program.as_str() {
         "aiwf" => match sub {
             Some(sub) if AIWF_APPROVED.contains(&sub) => true,
-            // Jira writes are seen by the client: only reads are approved.
-            Some("jira") => first_operand(&args[1..], &["--docs"]) == Some("show"),
+            // Tracker writes are seen by the client: only reads are approved, whatever the
+            // backend. `jira` is the older name of `issue`.
+            Some("issue" | "jira") => {
+                first_operand(&args[1..], &["--docs"]).is_some_and(|action| TRACKER_READS.contains(&action))
+            }
             Some("docs") => {
                 args.len() == 3
                     && DOCS_SUBCOMMANDS.contains(&args[1].as_str())

@@ -28,7 +28,7 @@ pub const POLICY_FILE: &str = ".aiwf/guard.json";
 ///   nor the docs repo's `.git/config` and `.git/hooks`, which the unsandboxed push trusts;
 /// - reads: not the secret files found in the clones, nor `~/.ssh`, `~/.aws`, `~/.gnupg`,
 ///   `~/.config/gh` or the personal aiwf config;
-/// - network: only the Jira host, when Jira is enabled;
+/// - network: only the active issue tracker's API hosts ([`crate::tracker::TrackerBackend::allowed_domains`]);
 /// - no unsandboxed fallback, and no bypass-permissions mode. The exceptions are the exact
 ///   `aiwf docs <sync|fetch|pull|push|pr|pr-view> <policy>` calls ([`crate::docs`]) and
 ///   `aiwf repo <add|create> --docs <docs>` ([`crate::repo`], never auto-approved, so Claude Code
@@ -208,11 +208,7 @@ fn sandbox(
     let mut deny_read: Vec<String> = secret_files(config, workspace, code_repos).iter().map(|path| path.display().to_string()).collect();
     deny_read.extend(PRIVATE_HOME_PATHS.iter().map(|path| (*path).to_owned()));
 
-    let allowed_domains: Vec<String> = if config.jira.enabled {
-        vec![config.jira.site.trim_start_matches("https://").trim_end_matches('/').to_owned()]
-    } else {
-        Vec::new()
-    };
+    let allowed_domains: Vec<String> = crate::tracker::active(config).map(|tracker| tracker.allowed_domains()).unwrap_or_default();
 
     json!({
         "enabled": true,

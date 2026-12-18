@@ -1,5 +1,6 @@
 use aiwf::skills::{
-    AGENT_SKILLS_DIR, AGENTS, JIRA_OFF, MANIFEST_FILE, REFERENCE, REFERENCE_DIR, SKILLS, SKILLS_DIR, Skill, SkillContext,
+    AGENT_SKILLS_DIR, AGENTS, MANIFEST_FILE, PLACEHOLDERS, REFERENCE, REFERENCE_DIR, SKILLS, SKILLS_DIR, Skill, SkillContext,
+    TRACKER_OFF, TrackerTerms,
     install_reference, install_skills,
 };
 use std::path::Path;
@@ -11,7 +12,15 @@ const ALPHA: Skill = Skill {
 const BETA: Skill = Skill { name: "beta", files: &[("SKILL.md", "beta"), ("templates/prd.md", "# PRD")] };
 
 fn context(workspace: &Path) -> SkillContext<'_> {
-    SkillContext { project: "acme", docs: Path::new("/docs/acme"), workspace, base_branch: "main", clarification_status: "CLARIFICATION", sandboxed: true }
+    let tracker = TrackerTerms {
+        name: "Jira",
+        clarification: "CLARIFICATION",
+        status_word: "status",
+        key_example: "PROJ-123",
+        setup: "It needs a token.",
+        notes: "- a note",
+    };
+    SkillContext { project: "acme", docs: Path::new("/docs/acme"), workspace, base_branch: "main", tracker, sandboxed: true }
 }
 
 #[test]
@@ -59,7 +68,7 @@ fn every_shipped_skill_has_a_name_and_description_and_no_unfilled_placeholder() 
             assert!(!rendered.contains("{{"), "{}/{file}: unknown placeholder left after rendering", skill.name);
         }
     }
-    for (file, contents) in REFERENCE.iter().chain(AGENTS).chain([&("jira-off.md", JIRA_OFF)]) {
+    for (file, contents) in REFERENCE.iter().chain(AGENTS).chain([&("tracker-off.md", TRACKER_OFF)]) {
         assert!(!render(contents, ws).contains("{{"), "{file}: unknown placeholder left after rendering");
     }
 }
@@ -105,14 +114,65 @@ fn reference_is_replaced_wholesale_on_each_install() {
     assert_eq!(std::fs::read_to_string(ws.join(REFERENCE_DIR).join("new.md")).unwrap(), "acme");
 }
 
+/// The template's tracker block swapped for `tracker`, as YAML.
+fn config_with_tracker(tracker: &str) -> aiwf::schema::WorkflowConfig {
+    let yaml = aiwf::init::workflow_template().replacen("tracker:\n  kind: none\n", tracker, 1);
+    serde_norway::from_str(&yaml).unwrap()
+}
+
+/// `tracker.md` for `config`, rendered as sync would.
+fn tracker_reference(config: &aiwf::schema::WorkflowConfig) -> String {
+    let template = aiwf::skills::project_reference(config).into_iter().find(|(name, _)| *name == "tracker.md").unwrap().1;
+    let ws = Path::new("/ws/acme");
+    SkillContext { tracker: TrackerTerms::of(config), ..context(ws) }.render(template)
+}
+
 #[test]
-fn a_project_with_jira_off_gets_the_jira_off_reference() {
-    let yaml = aiwf::init::workflow_template(); // Jira is off in the template
-    let off: aiwf::schema::WorkflowConfig = serde_norway::from_str(&yaml).unwrap();
-    let on: aiwf::schema::WorkflowConfig = serde_norway::from_str(&yaml.replacen("enabled: false", "enabled: true", 1)).unwrap();
-    let jira = |config| aiwf::skills::project_reference(config).into_iter().find(|(name, _)| *name == "jira.md").unwrap().1;
-    assert!(jira(&on).contains("aiwf jira --docs"));
-    assert!(jira(&off).starts_with("# Jira (off for"));
+fn a_project_without_a_tracker_gets_the_offline_reference() {
+    let off = config_with_tracker("tracker:\n  kind: none\n");
+    let rendered = tracker_reference(&off);
+    assert!(rendered.starts_with("# Issue tracker (off for acme)"), "{rendered}");
+    assert!(rendered.contains("## Tracker to-do") && rendered.contains("**CLARIFICATION**"), "{rendered}");
+
+    // A tracker switched off with `enabled: false` is offline too, but keeps its own words.
+    let kan_off = config_with_tracker(KAN.replace("kind: kan", "kind: kan\n  enabled: false").as_str());
+    let rendered = tracker_reference(&kan_off);
+    assert!(rendered.starts_with("# Issue tracker (off for"), "{rendered}");
+    assert!(rendered.contains("by hand in Kan") && rendered.contains("**Clarification**") && rendered.contains("`u53izm228xhr`"), "{rendered}");
+}
+
+const KAN: &str = "tracker:\n  kind: kan\n  site: https://hasthiya-kan.vercel.app\n  board: u53izm228xhr\n  defaultList: Backlog\n  clarificationList: Clarification\n";
+
+#[test]
+fn every_tracker_renders_its_own_words_into_the_reference() {
+    for (tracker, expected) in [
+        (KAN, ["# Issue tracker: Kan", "$AIWF_KAN_TOKEN", "to **Clarification**", "move it to that list", "`u53izm228xhr`"]),
+        (
+            "tracker:\n  kind: linear\n  team: ENG\n  clarificationState: Needs info\n",
+            ["# Issue tracker: Linear", "$AIWF_LINEAR_TOKEN", "to **Needs info**", "move it to that state", "`PROJ-123`"],
+        ),
+        (
+            "tracker:\n  kind: github\n  repo: acme/issues\n  clarificationLabel: needs-info\n",
+            ["# Issue tracker: GitHub Issues", "$AIWF_GITHUB_TOKEN", "to **needs-info**", "`GH-123`", "open` or `closed`"],
+        ),
+        (
+            "jira: { site: acme.atlassian.net, project: AC, intakeProjects: [AC], issueTypes: { epic: E, task: T, bug: B }, links: { blocks: B, defect: D }, clarificationStatus: CLARIFICATION }\n",
+            ["# Issue tracker: Jira", "$AIWF_JIRA_TOKEN", "to **CLARIFICATION**", "--type <name>", "move it to that status"],
+        ),
+    ] {
+        let rendered = tracker_reference(&config_with_tracker(tracker));
+        assert!(rendered.contains("aiwf issue --docs \"/docs/acme\" list"), "{rendered}");
+        assert!(!rendered.contains("{{"), "unfilled placeholder: {rendered}");
+        for text in expected {
+            assert!(rendered.contains(text), "missing {text:?} in:\n{rendered}");
+        }
+    }
+}
+
+#[test]
+fn every_placeholder_is_one_render_fills() {
+    let rendered = render(&PLACEHOLDERS.concat(), Path::new("/ws/acme"));
+    assert!(!rendered.contains("{{"), "{rendered}");
 }
 
 #[test]

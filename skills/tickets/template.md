@@ -3,7 +3,7 @@ title: "<surface> <Area> – <what this ticket delivers>"
 layer: <layer id from aiwf.yaml, or qa>
 repo: <repo name>                     # omit for the qa ticket
 type: task                            # bug for a bug spec
-labels: [<layer jiraLabels…>, spec-<KEY>]
+labels: [<layer labels…>, spec-<KEY>]
 brs: [BR-<n>]
 scenarios: [S-<n>]
 blockedBy: []                         # e.g. ["01"]; the qa ticket lists every other ticket

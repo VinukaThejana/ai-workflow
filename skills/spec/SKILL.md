@@ -13,7 +13,7 @@ Read these first and follow them throughout:
 - `{{workspace}}/.aiwf/reference/documents.md`: tiers, approval, files, ids, pins, preflight
 - `{{workspace}}/.aiwf/reference/question-rounds.md`: how to run the conversation
 - `{{workspace}}/.aiwf/reference/fresh-review.md`: how to dispatch the reviewer
-- `{{workspace}}/.aiwf/reference/jira.md`: Jira
+- `{{workspace}}/.aiwf/reference/tracker.md`: the issue tracker
 
 ## Steps
 
@@ -81,14 +81,14 @@ Read these first and follow them throughout:
    - When Open questions is empty and the engineer confirms the spec is ready, set `status: approved` on the spec (and on the PRD amendment if it's on this same branch and its open questions allow it), and re-run `aiwf validate "{{docs}}"` to confirm 0 errors.
    - Stage only the files this spec wrote, commit on the feature branch, write `{{workspace}}/.aiwf/pr.md` (`draft: true` since `/tickets` comes next, or `draft: false` if this PR stops at the spec), and run `aiwf docs pr {{workspace}}/.aiwf/guard.json`.
 
-9. **Update Jira** following `jira.md`'s status rules.
+9. **Update the tracker** following `tracker.md`'s status rules.
 
 10. **Hand off.** Tell the engineer:
    - which files changed, plus the branch, commit and **PR link**;
    - each layer touched, with its repo;
    - the open questions and their owners;
    - any warnings (`prdOverride`, deferred BRs);
-   - the Jira steps.
+   - the tracker steps.
 
    Then the next move:
    - if approved, run `/tickets <KEY>` on the same branch (the PR updates in place and becomes ready for review once tickets pass validation).

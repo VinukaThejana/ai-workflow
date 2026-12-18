@@ -34,7 +34,7 @@ pub fn render_workspace_doc(config: &WorkflowConfig, workspace: &Path, docs: &Pa
         ));
     }
 
-    let mut layers = String::from("| Layer | Repos | Contract | Jira title |\n|---|---|---|---|\n");
+    let mut layers = String::from("| Layer | Repos | Contract | Ticket title |\n|---|---|---|---|\n");
     for layer in config.layers.iter() {
         let owners: Vec<String> = layer.repos.iter().map(|repo| format!("`{repo}`")).collect();
         layers.push_str(&format!(
@@ -56,8 +56,21 @@ pub fn render_workspace_doc(config: &WorkflowConfig, workspace: &Path, docs: &Pa
             true => "The workspace sandbox makes them read-only to you, and blocks git writes and the network.",
             false => "Never edit them or run git writes in them; the permission rules and the guard hook refuse both. (The workspace sandbox is off for this project.)",
         })
+        .replace("{{tracker_note}}", &tracker_note(config))
         .replace("{{repos_table}}", repos.trim_end())
         .replace("{{layers_table}}", layers.trim_end())
+}
+
+/// One line on the project's tracker and how to reach it.
+fn tracker_note(config: &WorkflowConfig) -> String {
+    match crate::tracker::active(config) {
+        Some(tracker) => format!(
+            "{} (keys look like `{}`). Read and update it only through `aiwf issue`, as `.aiwf/reference/tracker.md` says; every write needs the engineer's approval.",
+            tracker.name(),
+            tracker.keys().example()
+        ),
+        None => "None is connected: take ticket text from the engineer, use `DRAFT-n` keys until a ticket exists, and end with the tracker to-do in `.aiwf/reference/tracker.md`.".to_owned(),
+    }
 }
 
 /// Writes `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` at the workspace root.

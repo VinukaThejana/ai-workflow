@@ -99,7 +99,7 @@ fn check_project(docs: &Path, user: &UserConfig, user_config_path: &Path) -> Vec
     checks.extend(check_reachable(&config, user, user_config_path));
     checks.push(check_workspace(&config, user, docs));
     checks.extend(check_hook_binary(&config, user));
-    checks.push(check_jira(&config, user));
+    checks.push(check_tracker(&config, user));
     if config.sandbox.enabled {
         checks.extend(sandbox_tools(Status::Fail).into_iter().filter(|check| check.status == Status::Fail));
     } else {
@@ -184,16 +184,19 @@ fn check_hook_binary(config: &WorkflowConfig, user: &UserConfig) -> Option<Check
     })
 }
 
-/// Jira writes are optional for reading specs, so missing credentials only warn.
-fn check_jira(config: &WorkflowConfig, user: &UserConfig) -> Check {
-    if !config.jira.enabled {
-        return Check::new(Status::Ok, "Jira is off for this project: skills work from pasted ticket text and list Jira to-dos");
-    }
-    match crate::jira::Jira::connect(config, user) {
-        Err(error) => Check::new(Status::Warn, format!("Jira: {error:#}. Needed for /prd, /spec and ticket pushes")),
-        Ok(client) => match client.myself() {
-            Ok(name) => Check::new(Status::Ok, format!("Jira: signed in to {} as {name}", config.jira.site)),
-            Err(error) => Check::new(Status::Fail, format!("Jira: {error:#}")),
+/// Runs the active tracker's own health check. Tracker writes are optional for reading specs, so
+/// missing credentials only warn; credentials the tracker refuses, or a board, team or repo it
+/// can't find, fail.
+pub fn check_tracker(config: &WorkflowConfig, user: &UserConfig) -> Check {
+    let Some(tracker) = crate::tracker::active(config) else {
+        return Check::new(Status::Ok, "no issue tracker is on for this project: skills work from pasted ticket text and list tracker to-dos");
+    };
+    let name = tracker.name();
+    match tracker.connect(user) {
+        Err(error) => Check::new(Status::Warn, format!("{name}: {error:#}. Needed for /prd, /spec and /bug-spec to read and update issues")),
+        Ok(client) => match client.doctor() {
+            Ok(description) => Check::new(Status::Ok, format!("{name}: {description}")),
+            Err(error) => Check::new(Status::Fail, format!("{name}: {error:#}")),
         },
     }
 }

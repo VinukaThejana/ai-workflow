@@ -51,45 +51,75 @@ repos:
 #   repos       the repos a ticket in this layer may change
 #   contract    how this layer's contract is written; the agent follows it in every spec
 #   surface     the prefix of this layer's ticket titles, e.g. "[Backend]"
-#   jiraLabels  optional: labels for this layer's tickets in Jira
+#   labels      optional: tracker labels for this layer's tickets (`jiraLabels` is the old name)
 layers:
   - id: db
     name: Database
     repos: [example-entities]
     contract: Entity diff and an additive migration
     surface: "[Backend]"
-    jiraLabels: [backend]
+    labels: [backend]
   - id: api
     name: API
     repos: [example-api]
     contract: Endpoint table, request/response types, error codes, example JSON
     surface: "[Backend]"
-    jiraLabels: [backend]
+    labels: [backend]
   - id: mobile
     name: Mobile app
     repos: [example-mobile]
     contract: Screens and behaviour; example JSON from the API contract as fixtures
     surface: "[Mobile App]"
-    jiraLabels: [mobile]
+    labels: [mobile]
 
-# Jira. Off by default: the skills then work from pasted ticket text, use DRAFT-n keys when
-# there's no ticket, write tickets as markdown, and end with a "Jira to-do" list for a person.
-# While `enabled` is false the rest of this block is unused, so the example values can stay.
-# To turn it on, fill in every field; each person then needs `jira.email` in their personal
-# config and an API token in $AIWF_JIRA_TOKEN (`aiwf doctor` checks both).
-jira:
-  enabled: false
-  site: example.atlassian.net    # your Atlassian site
-  project: EX                    # the project where Epics and tickets are created
-  intakeProjects: [EX]           # projects whose tickets may start a PRD or bug spec
-  issueTypes:                    # the issue type names, exactly as your Jira spells them
-    epic: Epic
-    task: Task
-    bug: Bug
-  links:                         # the link type names, exactly as your Jira spells them
-    blocks: Blocks               #   ticket order: "A blocks B"
-    defect: Defect               #   a bug ticket linked to what it breaks
-  clarificationStatus: CLARIFICATION   # the status for "waiting on answers to open questions"
+# The issue tracker requirements and bugs come from. Off by default (`kind: none`): the skills
+# then work from pasted ticket text, use DRAFT-n keys when there's no ticket, write tickets as
+# markdown, and end with a "tracker to-do" list for a person. To connect one, replace the block
+# with one of the examples below; each backend also takes `enabled: false` to switch it off
+# without deleting it. Every person then needs the backend's token (`aiwf doctor` checks it).
+# Projects from before aiwf 0.6 may keep a top-level `jira:` block instead; only one can be on.
+tracker:
+  kind: none
+
+# Jira Cloud. Keys look like EX-123. Each person needs `jira.email` in their personal config and
+# an API token in $AIWF_JIRA_TOKEN.
+# tracker:
+#   kind: jira
+#   site: example.atlassian.net    # your Atlassian site
+#   project: EX                    # the project where Epics and tickets are created
+#   intakeProjects: [EX]           # projects whose tickets may start a PRD or bug spec
+#   issueTypes:                    # the issue type names, exactly as your Jira spells them
+#     epic: Epic
+#     task: Task
+#     bug: Bug
+#   links:                         # the link type names, exactly as your Jira spells them
+#     blocks: Blocks               #   ticket order: "A blocks B"
+#     defect: Defect               #   a bug ticket linked to what it breaks
+#   clarificationStatus: CLARIFICATION   # the status for "waiting on answers to open questions"
+
+# Kan (kan.bn, or your own instance). Keys are card public ids, like u53izm228xhr; a card's list
+# is its status. Each person needs a Kan API key in $AIWF_KAN_TOKEN.
+# tracker:
+#   kind: kan
+#   site: https://kan.example.com   # the Kan instance
+#   board: u53izm228xhr             # the board's public id, from its URL (/boards/<id>)
+#   defaultList: Backlog            # the list new cards go into
+#   clarificationList: Clarification   # the list for "waiting on answers to open questions"
+
+# Linear. Keys look like ENG-123. Each person needs a Linear API key in $AIWF_LINEAR_TOKEN.
+# tracker:
+#   kind: linear
+#   team: ENG                       # the team key: issues are created and listed there
+#   defaultState: Backlog           # optional: the workflow state new issues start in
+#   clarificationState: Clarification   # the state for "waiting on answers to open questions"
+
+# GitHub Issues. Keys look like GH-123. Issues are only open or closed, so "waiting on answers"
+# is a label. Each person needs a token in $AIWF_GITHUB_TOKEN (outside the sandbox, `gh auth
+# token` is used when it's unset).
+# tracker:
+#   kind: github
+#   repo: example-org/example-issues   # the repo whose issues the project uses
+#   clarificationLabel: clarification  # the label for "waiting on answers to open questions"
 
 # The workspace sandbox: OS-enforced limits on what the agent's shell can read, write and reach.
 # Linux needs bubblewrap and socat installed; macOS needs nothing extra. Set `enabled: false`

@@ -27,7 +27,7 @@ For every finding, report:
 6. **Dependencies are right.** `blockedBy` follows the contracts (data → API → clients), with no cycles. Nothing is blocked on work it could build against example payloads instead.
 7. **Conventions.**
    - Titles use the layer's `surface`; the QA ticket is `[QA] <Area> – Integration`.
-   - Labels are the layer's `jiraLabels` plus `spec-<KEY>`.
+   - Labels are the layer's `labels` plus `spec-<KEY>`.
    - `type` is `bug` for a bug spec.
    - Tests follow the repo's conventions, as ARCHITECTURE.md's **Clients** describes for fixtures.
 8. **Updates are safe.** When tickets already existed, numbers are kept for tickets that still apply, and superseded tickets are listed.

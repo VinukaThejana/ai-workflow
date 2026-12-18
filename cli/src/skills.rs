@@ -63,7 +63,7 @@ pub const REFERENCE: &[(&str, &str)] = &[
     ("question-rounds.md", include_str!("../../skills/_reference/question-rounds.md")),
     ("fresh-review.md", include_str!("../../skills/_reference/fresh-review.md")),
     ("fresh-reviewer.md", include_str!("../../skills/_agents/fresh-reviewer.md")),
-    ("jira.md", include_str!("../../skills/_reference/jira.md")),
+    ("tracker.md", include_str!("../../skills/_reference/tracker.md")),
     ("branches.md", include_str!("../../skills/_reference/branches.md")),
 ];
 
@@ -73,11 +73,65 @@ pub const AGENTS_DIR: &str = ".claude/agents";
 /// Agents installed into the workspace, as `(file name, contents)`. Rewritten on every sync.
 pub const AGENTS: &[(&str, &str)] = &[("fresh-reviewer.md", include_str!("../../skills/_agents/fresh-reviewer.md"))];
 
-/// The `jira.md` installed instead when a project has `jira.enabled: false`.
-pub const JIRA_OFF: &str = include_str!("../../skills/_reference/jira-off.md");
+/// The `tracker.md` installed instead when the project has no tracker switched on.
+pub const TRACKER_OFF: &str = include_str!("../../skills/_reference/tracker-off.md");
 
 /// The placeholders skill files may use. Anything else in `{{…}}` is a bug (a test checks).
-pub const PLACEHOLDERS: &[&str] = &["{{project}}", "{{docs}}", "{{workspace}}", "{{base_branch}}", "{{clarification_status}}", "{{sync_step}}"];
+pub const PLACEHOLDERS: &[&str] = &[
+    "{{project}}",
+    "{{docs}}",
+    "{{workspace}}",
+    "{{base_branch}}",
+    "{{sync_step}}",
+    "{{tracker}}",
+    "{{clarification_status}}",
+    "{{status_word}}",
+    "{{key_example}}",
+    "{{tracker_setup}}",
+    "{{tracker_notes}}",
+];
+
+/// How the skills speak about the project's tracker, from its [`crate::tracker::TrackerBackend`].
+#[derive(Debug, Clone, Copy)]
+pub struct TrackerTerms<'a> {
+    /// The tracker's name, e.g. "Kan"; "the issue tracker" when none is configured.
+    pub name: &'a str,
+    /// Where an issue waits on answers: a status, list, state or label name.
+    pub clarification: &'a str,
+    /// What `transition` moves an issue to: "status", "list", "state".
+    pub status_word: &'a str,
+    /// An example issue key, e.g. "PROJ-123".
+    pub key_example: &'a str,
+    /// The credentials sentence.
+    pub setup: &'a str,
+    /// Backend-specific usage notes; may be empty.
+    pub notes: &'a str,
+}
+
+impl<'a> TrackerTerms<'a> {
+    /// The terms for `config`'s tracker. A switched-off tracker still names itself and its
+    /// clarification target, since the to-do list a person applies by hand uses them.
+    pub fn of(config: &'a WorkflowConfig) -> Self {
+        match crate::tracker::configured(config) {
+            Some(tracker) => Self {
+                name: tracker.name(),
+                clarification: tracker.clarification(),
+                status_word: tracker.status_word(),
+                key_example: tracker.keys().example(),
+                setup: tracker.setup(),
+                notes: tracker.notes(),
+            },
+            None => Self {
+                name: "the issue tracker",
+                clarification: crate::tracker::clarification(config),
+                status_word: "status",
+                key_example: crate::tracker::KeyStyle::Prefixed.example(),
+                setup: "",
+                notes: "",
+            },
+        }
+    }
+}
 
 /// Values substituted into skill files.
 pub struct SkillContext<'a> {
@@ -86,8 +140,8 @@ pub struct SkillContext<'a> {
     pub workspace: &'a Path,
     /// The docs repo's base branch (`docs.baseBranch`).
     pub base_branch: &'a str,
-    /// The Jira status for "waiting on answers" (`jira.clarificationStatus`).
-    pub clarification_status: &'a str,
+    /// The project's tracker, in the skills' words.
+    pub tracker: TrackerTerms<'a>,
     /// Whether the workspace sandbox is on (`sandbox.enabled`). It decides who runs `aiwf sync`.
     pub sandboxed: bool,
 }
@@ -110,7 +164,12 @@ impl SkillContext<'_> {
             .replace("{{docs}}", &self.docs.display().to_string())
             .replace("{{workspace}}", &self.workspace.display().to_string())
             .replace("{{base_branch}}", self.base_branch)
-            .replace("{{clarification_status}}", self.clarification_status)
+            .replace("{{tracker_setup}}", self.tracker.setup)
+            .replace("{{tracker_notes}}", self.tracker.notes)
+            .replace("{{tracker}}", self.tracker.name)
+            .replace("{{clarification_status}}", self.tracker.clarification)
+            .replace("{{status_word}}", self.tracker.status_word)
+            .replace("{{key_example}}", self.tracker.key_example)
     }
 }
 
@@ -191,11 +250,12 @@ pub fn install_reference(workspace: &Path, files: &[(&str, &str)], context: &Ski
     Ok(())
 }
 
-/// The reference set for a project: `jira.md` is the Jira-off variant when Jira is disabled.
+/// The reference set for a project: `tracker.md` is the offline variant when no tracker is on.
 pub fn project_reference(config: &WorkflowConfig) -> Vec<(&'static str, &'static str)> {
+    let off = crate::tracker::active(config).is_none();
     REFERENCE
         .iter()
-        .map(|&(name, contents)| if name == "jira.md" && !config.jira.enabled { (name, JIRA_OFF) } else { (name, contents) })
+        .map(|&(name, contents)| if name == "tracker.md" && off { (name, TRACKER_OFF) } else { (name, contents) })
         .collect()
 }
 
@@ -217,7 +277,7 @@ pub fn install_project_skills(config: &WorkflowConfig, workspace: &Path, docs: &
         docs,
         workspace,
         base_branch: &config.docs.base_branch,
-        clarification_status: &config.jira.clarification_status,
+        tracker: TrackerTerms::of(config),
         sandboxed: config.sandbox.enabled,
     };
     install_skills(workspace, SKILLS, &context)?;

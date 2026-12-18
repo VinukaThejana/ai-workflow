@@ -16,7 +16,7 @@ They usually go in the same PR as the spec. A PM assigns them, and a developer r
 Read these first and follow them throughout:
 - `{{workspace}}/.aiwf/reference/documents.md`: approval, ids, pins, preflight
 - `{{workspace}}/.aiwf/reference/fresh-review.md`: how to dispatch the reviewer
-- `{{workspace}}/.aiwf/reference/jira.md`: § Tickets and the hand-off
+- `{{workspace}}/.aiwf/reference/tracker.md`: § Tickets and the hand-off
 
 ## Steps
 
@@ -56,7 +56,7 @@ Read these first and follow them throughout:
 
 4. **Write the tickets** from `template.md` in this skill folder, one file each:
    - **Title:** the layer's `surface` from `aiwf.yaml`: `<surface> <Area> – <what>`. The QA ticket is `[QA] <Area> – Integration`.
-   - **Labels:** the layer's `jiraLabels` plus `spec-<KEY>`. The QA ticket uses `[qa, spec-<KEY>]`.
+   - **Labels:** the layer's `labels` plus `spec-<KEY>`. The QA ticket uses `[qa, spec-<KEY>]`.
    - **`type`:** `bug` for a bug spec, otherwise `task`.
    - **`specHash`:** from step 1.
    - **What this ticket implements:** the spec's `### <layer id>` contract section, copied in full, exactly as written. Validation checks the copy.
@@ -81,4 +81,4 @@ Read these first and follow them throughout:
    - for an update, which tickets changed, were added, or were superseded;
    - any drift notes;
    - the branch, commit and **PR link** (ready for review);
-   - the Jira steps, per `jira.md`.
+   - the tracker steps, per `tracker.md`.
