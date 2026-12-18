@@ -165,6 +165,7 @@ pub fn list_query(status: Option<&str>) -> Vec<(&'static str, String)> {
 /// The issue from `GET /repos/{repo}/issues/{n}` with its comments (oldest first, as GitHub sends them).
 pub fn issue_view(issue: &Value, comments: &Value) -> IssueView {
     IssueView {
+        id: None,
         key: format!("GH-{}", issue["number"].as_u64().unwrap_or_default()),
         title: text(&issue["title"]),
         kind: None,

@@ -65,6 +65,8 @@ pub trait IssueTracker {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct IssueView {
     pub key: String,
+    /// The tracker's own id, when it differs from the key people use (a Kan card's public id).
+    pub id: Option<String>,
     pub title: String,
     /// The issue type, for trackers that have them (Jira).
     pub kind: Option<String>,
@@ -108,6 +110,7 @@ pub struct NewIssue<'a> {
 
 static PREFIXED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Z][A-Z0-9]*-\d+$").expect("valid pattern"));
 static KAN_CARD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9]{12}$").expect("valid pattern"));
+static KAN_NUMBERED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^[A-Z][A-Z0-9]*-\d+$").expect("valid pattern"));
 static GITHUB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^GH-[1-9]\d*$").expect("valid pattern"));
 static DRAFT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^DRAFT-\d+$").expect("valid pattern"));
 
@@ -117,7 +120,8 @@ static DRAFT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^DRAFT-\d+$").expe
 pub enum KeyStyle {
     /// `PROJ-123`: Jira, Linear, and projects without a tracker.
     Prefixed,
-    /// A Kan card's public id, e.g. `u53izm228xhr`.
+    /// A Kan card: its workspace prefix and number, e.g. `BET-12` (any case in commands), or
+    /// its public id, e.g. `u53izm228xhr`.
     KanCard,
     /// `GH-123`: the issue's number in the configured repo.
     GitHub,
@@ -128,7 +132,7 @@ impl KeyStyle {
     pub fn is_issue_key(self, key: &str) -> bool {
         match self {
             Self::Prefixed => PREFIXED.is_match(key),
-            Self::KanCard => KAN_CARD.is_match(key),
+            Self::KanCard => KAN_CARD.is_match(key) || (KAN_NUMBERED.is_match(key) && !DRAFT.is_match(&key.to_ascii_uppercase())),
             Self::GitHub => GITHUB.is_match(key),
         }
     }
@@ -142,7 +146,7 @@ impl KeyStyle {
     pub fn example(self) -> &'static str {
         match self {
             Self::Prefixed => "PROJ-123",
-            Self::KanCard => "u53izm228xhr",
+            Self::KanCard => "BET-12",
             Self::GitHub => "GH-123",
         }
     }
@@ -151,7 +155,7 @@ impl KeyStyle {
     pub fn describe(self) -> &'static str {
         match self {
             Self::Prefixed => "a key like 'PROJ-123'",
-            Self::KanCard => "a Kan card id like 'u53izm228xhr'",
+            Self::KanCard => "a Kan card key like 'BET-12' or card id like 'u53izm228xhr'",
             Self::GitHub => "a GitHub issue key like 'GH-123'",
         }
     }
@@ -227,6 +231,9 @@ pub fn check_issue_key(backend: &dyn TrackerBackend, key: &str) -> Result<()> {
 /// `aiwf issue show` output: title, type, status, labels, link, description, the last 10 comments.
 pub fn render_issue(issue: &IssueView, status_word: &str) -> String {
     let mut facts = Vec::new();
+    if let Some(id) = &issue.id {
+        facts.push(format!("Id: {id}"));
+    }
     if let Some(kind) = &issue.kind {
         facts.push(format!("Type: {kind}"));
     }

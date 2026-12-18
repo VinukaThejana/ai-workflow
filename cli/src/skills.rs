@@ -5,10 +5,12 @@
 //! `<workspace>/.agents/skills/` (the cross-agent Agent Skills standard: Gemini CLI, Antigravity,
 //! Codex, Cursor, OpenCode…) and `<workspace>/.claude/skills/` (Claude Code).
 
-use crate::schema::{Slug, WorkflowConfig};
+use crate::schema::{DocsStoreKind, Slug, WorkflowConfig};
 use anyhow::{Context, Result};
+use regex::Regex;
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::LazyLock;
 
 /// Where Claude Code workspace skills live.
 pub const SKILLS_DIR: &str = ".claude/skills";
@@ -77,6 +79,8 @@ pub const AGENTS: &[(&str, &str)] = &[("fresh-reviewer.md", include_str!("../../
 pub const TRACKER_OFF: &str = include_str!("../../skills/_reference/tracker-off.md");
 
 /// The placeholders skill files may use. Anything else in `{{…}}` is a bug (a test checks).
+/// Besides these, `{{#git}}…{{/git}}` and `{{#kan}}…{{/kan}}` keep their text only for that
+/// docs store ([`store_blocks`]).
 pub const PLACEHOLDERS: &[&str] = &[
     "{{project}}",
     "{{docs}}",
@@ -144,22 +148,38 @@ pub struct SkillContext<'a> {
     pub tracker: TrackerTerms<'a>,
     /// Whether the workspace sandbox is on (`sandbox.enabled`). It decides who runs `aiwf sync`.
     pub sandboxed: bool,
+    /// Where the documents live (`docs.store`). It picks the git or Kan wording.
+    pub docs_store: DocsStoreKind,
+}
+
+static GIT_BLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)\{\{#git\}\}\n?(.*?)\{\{/git\}\}\n?").expect("valid pattern"));
+static KAN_BLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)\{\{#kan\}\}\n?(.*?)\{\{/kan\}\}\n?").expect("valid pattern"));
+
+/// `template` with the `{{#git}}…{{/git}}` and `{{#kan}}…{{/kan}}` blocks of `store` kept and
+/// the others dropped. A marker alone on its line leaves no blank line behind, so text without
+/// markers, and a git project's skills, render exactly as before.
+pub fn store_blocks(template: &str, store: DocsStoreKind) -> String {
+    let (keep, drop) = match store {
+        DocsStoreKind::Git => (&*GIT_BLOCK, &*KAN_BLOCK),
+        DocsStoreKind::Kan => (&*KAN_BLOCK, &*GIT_BLOCK),
+    };
+    let kept = keep.replace_all(template, "$1");
+    drop.replace_all(&kept, "").into_owned()
 }
 
 /// `{{sync_step}}` with the sandbox on: `aiwf docs sync` is in `sandbox.excludedCommands` and
 /// auto-approved by the guard, so the agent runs it directly without interrupting the engineer.
 /// Falls back to running `aiwf sync` outside the sandbox only if an org policy blocks it.
-const SYNC_BY_ENGINEER: &str = "Run `aiwf docs sync` yourself with your shell tool (alone, with nothing chained to it; it refreshes both the code clones and the docs repo's remote branches):\n\n   ```\n   aiwf docs sync {{workspace}}/.aiwf/guard.json\n   ```\n\n   If an org-level sandbox policy blocks it, ask the engineer to run `aiwf sync \"{{docs}}\"` outside the sandbox (e.g. `! aiwf sync \"{{docs}}\"` in Claude Code, or in their terminal) and wait for its output.";
+const SYNC_BY_ENGINEER: &str = "Run `aiwf docs sync` yourself with your shell tool (alone, with nothing chained to it; it refreshes both the code clones and {{#git}}the docs repo's remote branches{{/git}}{{#kan}}the documents from the Kan board{{/kan}}):\n\n   ```\n   aiwf docs sync {{workspace}}/.aiwf/guard.json\n   ```\n\n   If an org-level sandbox policy blocks it, ask the engineer to run `aiwf sync \"{{docs}}\"` outside the sandbox (e.g. `! aiwf sync \"{{docs}}\"` in Claude Code, or in their terminal) and wait for its output.";
 
 /// `{{sync_step}}` with the sandbox off: the agent runs `aiwf docs sync` directly.
-const SYNC_BY_AGENT: &str = "Run `aiwf docs sync` yourself with your shell tool (it refreshes both the code clones and the docs repo's remote branches):\n\n   ```\n   aiwf docs sync {{workspace}}/.aiwf/guard.json\n   ```";
+const SYNC_BY_AGENT: &str = "Run `aiwf docs sync` yourself with your shell tool (it refreshes both the code clones and {{#git}}the docs repo's remote branches{{/git}}{{#kan}}the documents from the Kan board{{/kan}}):\n\n   ```\n   aiwf docs sync {{workspace}}/.aiwf/guard.json\n   ```";
 
 impl SkillContext<'_> {
     /// `template` with every placeholder filled in.
     pub fn render(&self, template: &str) -> String {
         let sync_step = if self.sandboxed { SYNC_BY_ENGINEER } else { SYNC_BY_AGENT };
-        template
-            .replace("{{sync_step}}", sync_step)
+        store_blocks(&template.replace("{{sync_step}}", sync_step), self.docs_store)
             .replace("{{project}}", self.project)
             .replace("{{docs}}", &self.docs.display().to_string())
             .replace("{{workspace}}", &self.workspace.display().to_string())
@@ -276,9 +296,10 @@ pub fn install_project_skills(config: &WorkflowConfig, workspace: &Path, docs: &
         project: &config.project,
         docs,
         workspace,
-        base_branch: &config.docs.base_branch,
+        base_branch: config.docs.base_branch().map_or("", |branch| branch),
         tracker: TrackerTerms::of(config),
         sandboxed: config.sandbox.enabled,
+        docs_store: config.docs.store(),
     };
     install_skills(workspace, SKILLS, &context)?;
     install_agents(workspace, &context)?;

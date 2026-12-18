@@ -507,7 +507,7 @@ fn the_sandbox_denies_writes_to_repos_except_the_index_and_reads_of_found_secret
     for entry in [".git/config", ".git/hooks"] {
         assert!(deny_write.contains(&docs.join(entry).display().to_string()), "{entry}: {deny_write:#?}");
     }
-    let mut expected_excluded = docs_excluded_commands(&workspace);
+    let mut expected_excluded = docs_excluded_commands(&workspace, aiwf::schema::DocsStoreKind::Git);
     expected_excluded.push(repo_add_command(&docs));
     expected_excluded.push(repo_create_command(&docs));
     assert_eq!(sandbox["excludedCommands"], serde_json::json!(expected_excluded));

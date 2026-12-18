@@ -29,21 +29,36 @@ pub(crate) struct Doc<T> {
 /// ([`crate::gates`]).
 ///
 /// A config that fails its schema stops validation early, since every other check depends on it.
+///
+/// With `docs.store: kan`, a PRD or spec marked `status: approved` must also be exactly the text
+/// approved in Kan at the last `aiwf docs pull` ([`crate::docs_store::approval_issues`]).
 pub fn validate_docs_repo(root: &Path) -> Vec<Issue> {
     let config = match load_workflow_config(root) {
         Ok(config) => config,
         Err(issue) => return vec![issue],
     };
+    let mut issues = validate_unapproved(root, &config);
+    let documents: Vec<(String, String)> = prd_files(root)
+        .into_iter()
+        .chain(spec_files(root))
+        .filter_map(|file| Some((file.clone(), std::fs::read_to_string(root.join(&file)).ok()?)))
+        .collect();
+    issues.extend(crate::docs_store::approval_issues(root, &config, &documents));
+    issues
+}
 
-    let mut issues = check_config(&config);
+/// Every check but a remote docs store's approval, which only a publish and a reviewer can
+/// satisfy: `aiwf docs publish` runs this, since publishing is how a document gets approved.
+pub fn validate_unapproved(root: &Path, config: &WorkflowConfig) -> Vec<Issue> {
+    let mut issues = check_config(config);
     let prds = parse_docs::<PrdHeader>(root, &prd_files(root), &mut issues);
     let specs = parse_docs::<SpecHeader>(root, &spec_files(root), &mut issues);
     let tickets = parse_docs::<TicketHeader>(root, &ticket_files(root), &mut issues);
 
-    issues.extend(check_keys(&prds, &specs, &tickets, &config));
+    issues.extend(check_keys(&prds, &specs, &tickets, config));
     issues.extend(check_prds(&prds));
-    issues.extend(check_specs(&specs, &config));
-    issues.extend(check_tickets(&tickets, &specs, &config));
+    issues.extend(check_specs(&specs, config));
+    issues.extend(check_tickets(&tickets, &specs, config));
     issues.extend(crate::gates::check_gates(&prds, &specs, &tickets));
     issues.extend(check_architecture_sections(root));
     issues

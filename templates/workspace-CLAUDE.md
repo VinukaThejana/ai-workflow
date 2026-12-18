@@ -8,8 +8,14 @@ This folder holds **read-only clones** of the {{project}} repos. They are contex
 
 Every change starts with a **size tier**, defined in `.aiwf/reference/documents.md`:
 - **Tier 0:** one repo, no contract, schema, money or access change, a day or less. No specs artefact; the developer works from the ticket.
+{{#git}}
 - **Lite:** one PR with the PRD amendment, a `size: lite` spec and at most two tickets.
 - **Full:** one PR with the PRD amendment, the spec and its tickets. Do the PRD first in its own PR when the client or PM must sign off the business rules.
+{{/git}}
+{{#kan}}
+- **Lite:** the PRD amendment, a `size: lite` spec and at most two tickets, each a card on the Kan docs board.
+- **Full:** the PRD amendment, the spec and its tickets, each a card on the Kan docs board. Reviewers approve the PRD and the spec in Kan before `/tickets`.
+{{/kan}}
 
 The skills are `/prd`, then `/spec` (or `/bug-spec` for a bug), then `/tickets`. When building an approved spec shows its contract must change, use `/amend`. To answer a question about how {{project}} works, on any branch or environment, without writing a document, use `/ask`. (In agents without slash commands, activate the matching skill in `.agents/skills/<name>/SKILL.md`.)
 
@@ -26,6 +32,7 @@ The only place you write is the docs repo: `{{docs}}`
 
 {{tracker_note}}
 
+{{#git}}
 ## Docs repo git and PRs
 
 You own all routine git and PR work in `{{docs}}` — never interrupt the engineer to switch branches, pull the base branch, run `! aiwf sync`, merge changes, or open a docs PR manually. Use `.aiwf/reference/documents.md` (**Preflight** and **Git and PRs**):
@@ -33,6 +40,15 @@ You own all routine git and PR work in `{{docs}}` — never interrupt the engine
 - Safe local git in `{{docs}}` (`switch`, `branch -d`, `add`, `commit`, `merge`, `stash push/pop/apply/list`) runs without prompting. Never commit on the base branch, never force-push, and never discard work.
 - When the engineer asks to address PR feedback, update from the base branch, merge with another person's branch, or switch to another feature/bug mid-work, handle the git and PR steps directly.
 
+{{/git}}
+{{#kan}}
+## Docs on the Kan board
+
+`{{docs}}` isn't a git repo: every document is a card on the Kan docs board, and `{{docs}}` is the shared working copy. Use `.aiwf/reference/documents.md` (**Preflight** and **Kan docs board**):
+- `aiwf docs sync` / `pull` / `fetch` (each passed `{{workspace}}/.aiwf/guard.json`, standalone) refresh the code clones, pull the cards into `{{docs}}`, and show what would publish. They run without prompting.
+- `aiwf docs publish {{workspace}}/.aiwf/guard.json` sends new and edited documents to their cards as drafts; the engineer confirms each publish. Never run git in `{{docs}}`, never write in `{{docs}}/.aiwf/`, and never set `status: approved`: a reviewer approves a card in Kan, and the next pull records it.
+
+{{/kan}}
 ## Missing or unavailable repos
 
 Before telling the engineer a repo isn't available, check `{{workspace}}/.aiwf/state.json`:
@@ -42,7 +58,7 @@ Before telling the engineer a repo isn't available, check `{{workspace}}/.aiwf/s
   aiwf repo add --docs {{docs}} <remote-or-owner/repo> --language <lang> [--role <role>] [--branch <branch>] [--layer <layer-id>]
   aiwf repo create --docs {{docs}} <owner/repo> --language <lang> [--role <role>] [--branch <branch>] [--layer <layer-id>] [--description "..."]
   ```
-  Your agent will prompt the engineer to approve the exact repo before anything runs; once approved, `aiwf repo add`/`create` validates `aiwf.yaml`, updates only `repos:` (and any named `layers:`), and syncs/indexes the clone in one step. Afterwards, include `aiwf.yaml` in the current docs PR (or open a small `docs/add-repo-<name>` PR via `aiwf docs pr`).
+  Your agent will prompt the engineer to approve the exact repo before anything runs; once approved, `aiwf repo add`/`create` validates `aiwf.yaml`, updates only `repos:` (and any named `layers:`), and syncs/indexes the clone in one step. Afterwards, {{#git}}include `aiwf.yaml` in the current docs PR (or open a small `docs/add-repo-<name>` PR via `aiwf docs pr`){{/git}}{{#kan}}remind the engineer to share the updated `aiwf.yaml` with the team (it isn't on the Kan board){{/kan}}.
 
 ## Reading code: use CodeGraph first
 

@@ -100,6 +100,7 @@ fn check_project(docs: &Path, user: &UserConfig, user_config_path: &Path) -> Vec
     checks.push(check_workspace(&config, user, docs));
     checks.extend(check_hook_binary(&config, user));
     checks.push(check_tracker(&config, user));
+    checks.extend(check_docs_store(&config, docs));
     if config.sandbox.enabled {
         checks.extend(sandbox_tools(Status::Fail).into_iter().filter(|check| check.status == Status::Fail));
     } else {
@@ -139,6 +140,10 @@ fn check_docs_files(config: &WorkflowConfig, docs: &Path) -> Vec<Check> {
             Status::Warn,
             "no ARCHITECTURE.md: the skills read it before every investigation. `aiwf init` writes a skeleton to fill in",
         ));
+    }
+    if config.docs.kan().is_some() {
+        // No git, CI or CODEOWNERS: the Kan board and its approval label do their job.
+        return checks;
     }
     let ci = init::scaffold(".github/workflows/docs-check.yml");
     match std::fs::read_to_string(docs.join(ci.path)) {
@@ -199,6 +204,38 @@ pub fn check_tracker(config: &WorkflowConfig, user: &UserConfig) -> Check {
             Err(error) => Check::new(Status::Fail, format!("{name}: {error:#}")),
         },
     }
+}
+
+/// With `docs.store: kan`: the token, the docs board, every configured list and both labels,
+/// naming each missing one; and whether the docs folder was ever pulled. Nothing for git.
+pub fn check_docs_store(config: &WorkflowConfig, docs: &Path) -> Vec<Check> {
+    use crate::docs_store::kan;
+    if config.docs.kan().is_none() {
+        return Vec::new();
+    }
+    kan_docs_checks(kan::connect(config), docs)
+}
+
+/// The checks of [`check_docs_store`] for `client` (or why there's none): the board, then
+/// whether `docs` has been pulled.
+pub fn kan_docs_checks(client: anyhow::Result<crate::docs_store::kan::KanDocsClient>, docs: &Path) -> Vec<Check> {
+    use crate::docs_store::{State, kan};
+    let mut checks = vec![match client {
+        Err(error) => Check::new(Status::Fail, format!("Kan docs: {error:#}. Needed to pull and publish the documents")),
+        Ok(client) => match client.doctor() {
+            Ok(description) => Check::new(Status::Ok, format!("Kan docs: {description}")),
+            Err(error) => Check::new(Status::Fail, format!("Kan docs: {error:#}")),
+        },
+    }];
+    match State::load(docs, kan::STORE_ID) {
+        Ok(state) if state.docs.is_empty() => checks.push(Check::new(
+            Status::Warn,
+            format!("the docs folder has never been pulled from Kan: run `aiwf sync {}`", docs.display()),
+        )),
+        Ok(state) => checks.push(Check::new(Status::Ok, format!("Kan docs: {} document(s) synced", state.docs.len()))),
+        Err(error) => checks.push(Check::new(Status::Fail, format!("Kan docs: {error:#}"))),
+    }
+    checks
 }
 
 /// Every repo's base branch must be reachable with this person's URL (after rewrites). Repos that

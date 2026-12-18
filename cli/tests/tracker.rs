@@ -84,7 +84,7 @@ fn layer_labels_take_the_old_jira_labels_name_but_not_both() {
 fn key_styles_accept_their_own_keys_and_drafts_only_in_documents() {
     let cases = [
         (KeyStyle::Prefixed, ["AC-12", "ENG-7"], ["u53izm228xhr", "ac-12"]),
-        (KeyStyle::KanCard, ["u53izm228xhr", "c4rd00000001"], ["AC-12", "u53izm228xh"]),
+        (KeyStyle::KanCard, ["u53izm228xhr", "BET-12"], ["u53izm228xh", "BET-"]),
         (KeyStyle::GitHub, ["GH-1", "GH-123"], ["AC-12", "GH-0"]),
     ];
     for (style, good, bad) in cases {
@@ -97,6 +97,8 @@ fn key_styles_accept_their_own_keys_and_drafts_only_in_documents() {
         assert!(style.is_document_key("DRAFT-3"), "{style:?}: drafts name documents");
     }
     assert!(!KeyStyle::KanCard.is_issue_key("DRAFT-3") && !KeyStyle::GitHub.is_issue_key("DRAFT-3"));
+    // Kan commands take a card key in any case; Kan resolves it on the board.
+    assert!(KeyStyle::KanCard.is_issue_key("bet-12") && !KeyStyle::KanCard.is_issue_key("draft-3"));
 }
 
 /// Writes a PRD citing `sources` and a minimal spec under `specs/<key>-boost/`.
@@ -123,6 +125,7 @@ fn key_errors(extra: &str, sources: &str, key: &str) -> Vec<String> {
 #[test]
 fn validation_holds_each_project_to_its_trackers_key_style() {
     assert_eq!(key_errors(KAN, "u53izm228xhr, DRAFT-2", "c4rd00000001"), Vec::<String>::new());
+    assert_eq!(key_errors(KAN, "BET-4", "BET-5"), Vec::<String>::new(), "Kan's <cardPrefix>-<cardNumber> keys");
     assert_eq!(key_errors(GITHUB, "GH-4", "DRAFT-1"), Vec::<String>::new());
     assert_eq!(key_errors(JIRA, "AC-4", "AC-5"), Vec::<String>::new());
     assert_eq!(key_errors("", "AC-4", "DRAFT-1"), Vec::<String>::new());
@@ -132,15 +135,15 @@ fn validation_holds_each_project_to_its_trackers_key_style() {
         ["prds/boost/prd.md: sources: 'u53izm228xhr' isn't a key like 'PROJ-123' or 'DRAFT-n' (this project uses Jira)"]
     );
     assert_eq!(
-        key_errors(KAN, "AC-4", "AC-5"),
+        key_errors(GITHUB, "AC-4", "c4rd00000001"),
         [
-            "prds/boost/prd.md: sources: 'AC-4' isn't a Kan card id like 'u53izm228xhr' or 'DRAFT-n' (this project uses Kan)",
-            "specs/AC-5-boost/spec.md: key: 'AC-5' isn't a Kan card id like 'u53izm228xhr' or 'DRAFT-n' (this project uses Kan)",
+            "prds/boost/prd.md: sources: 'AC-4' isn't a GitHub issue key like 'GH-123' or 'DRAFT-n' (this project uses GitHub Issues)",
+            "specs/c4rd00000001-boost/spec.md: key: 'c4rd00000001' isn't a GitHub issue key like 'GH-123' or 'DRAFT-n' (this project uses GitHub Issues)",
         ]
     );
     // A switched-off tracker still decides, since the documents were written against it.
-    let kan_off = KAN.replacen("kind: kan,", "kind: kan, enabled: false,", 1);
-    assert_eq!(key_errors(&kan_off, "AC-4", "c4rd00000001").len(), 1);
+    let github_off = GITHUB.replacen("kind: github,", "kind: github, enabled: false,", 1);
+    assert_eq!(key_errors(&github_off, "AC-4", "GH-5").len(), 1);
 }
 
 #[test]
@@ -155,7 +158,7 @@ fn a_tickets_issue_key_takes_the_old_jira_key_name_and_must_be_real() {
     std::fs::write(tickets.join("01-api.md"), ticket("jiraKey: c4rd00000001")).unwrap();
     std::fs::write(tickets.join("02-api.md"), ticket("issueKey: DRAFT-4")).unwrap();
     let issues: Vec<String> = validate_docs_repo(repo.path()).iter().map(ToString::to_string).filter(|issue| issue.contains("issueKey")).collect();
-    assert_eq!(issues, ["specs/DRAFT-1-boost/tickets/02-api.md: issueKey: 'DRAFT-4' isn't a Kan card id like 'u53izm228xhr' (this project uses Kan)"]);
+    assert_eq!(issues, ["specs/DRAFT-1-boost/tickets/02-api.md: issueKey: 'DRAFT-4' isn't a Kan card key like 'BET-12' or card id like 'u53izm228xhr' (this project uses Kan)"]);
 }
 
 #[test]
@@ -197,7 +200,8 @@ fn issue_commands_refuse_keys_of_another_trackers_style() {
     let kan = tracker::active(&config).unwrap();
     assert!(tracker::check_issue_key(kan, "u53izm228xhr").is_ok());
     let error = tracker::check_issue_key(kan, "../users/me").unwrap_err().to_string();
-    assert_eq!(error, "'../users/me' isn't a Kan key: expected a Kan card id like 'u53izm228xhr'");
+    assert_eq!(error, "'../users/me' isn't a Kan key: expected a Kan card key like 'BET-12' or card id like 'u53izm228xhr'");
+    assert!(tracker::check_issue_key(kan, "BET-12").is_ok() && tracker::check_issue_key(kan, "bet-12").is_ok());
     let none = tracker::connect(&load("").unwrap(), &aiwf::schema::UserConfig::default());
     assert!(none.err().unwrap().to_string().starts_with("no issue tracker is on for project 'acme'"));
 }
@@ -206,7 +210,7 @@ fn issue_commands_refuse_keys_of_another_trackers_style() {
 fn the_workspace_doc_names_the_tracker_or_the_offline_mode() {
     let state = aiwf::sync::WorkspaceState { project: "acme".into(), synced_at: "now".into(), repos: Default::default(), skipped: Default::default() };
     let render = |extra: &str| aiwf::workspace_doc::render_workspace_doc(&load(extra).unwrap(), Path::new("/ws/acme"), Path::new("/docs"), &state);
-    assert!(render(KAN).contains("## Issue tracker\n\nKan (keys look like `u53izm228xhr`). Read and update it only through `aiwf issue`"));
+    assert!(render(KAN).contains("## Issue tracker\n\nKan (keys look like `BET-12`). Read and update it only through `aiwf issue`"));
     assert!(render("").contains("## Issue tracker\n\nNone is connected"));
     assert!(render(KAN).contains("| Ticket title |"));
 }

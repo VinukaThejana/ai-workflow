@@ -74,8 +74,8 @@ pattern_string!(
 );
 pattern_string!(
     /// A document's issue key, in any style a supported tracker uses: `PROJ-123` (Jira, Linear,
-    /// and `DRAFT-n` before a ticket exists), `GH-123` (GitHub Issues), or a Kan card's public id
-    /// like `u53izm228xhr`. Which style a project may use is checked against its tracker in
+    /// a Kan card's `<cardPrefix>-<cardNumber>` like `BET-12`, and `DRAFT-n` before a ticket
+    /// exists), `GH-123` (GitHub Issues), or a Kan card's public id like `u53izm228xhr`. Which style a project may use is checked against its tracker in
     /// `aiwf validate` ([`crate::tracker::KeyStyle`]).
     IssueKey, r"^(?:[A-Z][A-Z0-9]*-\d+|[a-z0-9]{12})$",
     "an issue key like 'PROJ-123', 'GH-12' or 'DRAFT-1', or a Kan card id like 'u53izm228xhr'"
@@ -169,8 +169,9 @@ pub struct WorkflowConfig {
     pub project: Slug,
     /// Agent-only folder of clean clones; a leading `~` is expanded.
     pub workspace: Text,
-    /// The docs repo itself (the folder holding this file).
-    pub docs: DocsRepo,
+    /// Where the project's documents live: a git repo (the folder holding this file, the
+    /// default) or Kan cards synced into it ([`DocsConfig`]).
+    pub docs: DocsConfig,
     pub repos: NonEmpty<Repo>,
     pub layers: NonEmpty<Layer>,
     /// The issue tracker requirements and bugs come from (`kind: jira | kan | linear | github |
@@ -189,13 +190,145 @@ pub struct WorkflowConfig {
     pub deny: Vec<Text>,
 }
 
-/// The docs repo's own settings.
+/// The `docs:` block: where the project's documents live, tagged by `store` (default `git`).
+/// Behaviour per store lives in [`crate::docs_store`].
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct DocsRepo {
+#[serde(try_from = "RawDocs")]
+pub enum DocsConfig {
+    /// The folder holding `aiwf.yaml` is a git repo; approval is merging into `baseBranch`.
+    Git(GitDocs),
+    /// The documents are cards on a Kan board, synced into the folder holding `aiwf.yaml` by
+    /// `aiwf docs pull` and `aiwf docs publish`; approval is a label a person applies in Kan.
+    Kan(KanDocs),
+}
+
+/// Which store a `docs:` block names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DocsStoreKind {
+    #[default]
+    Git,
+    Kan,
+}
+
+impl DocsConfig {
+    pub fn store(&self) -> DocsStoreKind {
+        match self {
+            Self::Git(_) => DocsStoreKind::Git,
+            Self::Kan(_) => DocsStoreKind::Kan,
+        }
+    }
+
+    /// The git base branch, for `store: git`.
+    pub fn base_branch(&self) -> Option<&BranchName> {
+        match self {
+            Self::Git(git) => Some(&git.base_branch),
+            Self::Kan(_) => None,
+        }
+    }
+
+    /// The Kan settings, for `store: kan`.
+    pub fn kan(&self) -> Option<&KanDocs> {
+        match self {
+            Self::Git(_) => None,
+            Self::Kan(kan) => Some(kan),
+        }
+    }
+}
+
+/// `store: git` (the default): the docs repo's own settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitDocs {
     /// The branch approved PRDs and specs are merged into. "Approved" means on this branch:
     /// `/spec` builds only from PRDs here, and `/tickets` only from specs here.
     pub base_branch: BranchName,
+}
+
+/// `store: kan`: the board holding the documents, one card per file. The token is
+/// `$AIWF_KAN_TOKEN`, as for the Kan tracker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KanDocs {
+    /// The Kan instance. May be left out when `tracker.kind` is `kan`: the tracker's site is used.
+    pub site: Option<Site>,
+    /// The board's public id, from its URL (`/boards/<id>`).
+    pub board: KanId,
+    /// The list each kind of document goes in.
+    pub lists: KanDocLists,
+    /// The board label a person applies to approve a document. aiwf never applies it.
+    pub approved_label: Text,
+    /// The board label aiwf puts on every card it writes, so reviewers see what's waiting.
+    pub draft_label: Option<Text>,
+    /// Whether an approval applied with the same Kan account `aiwf` runs as counts. Off by
+    /// default: the agent has that account's token, so it could otherwise approve its own work.
+    pub allow_self_approval: bool,
+}
+
+/// `docs.lists`: list names on the docs board.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct KanDocLists {
+    /// `ARCHITECTURE.md` and `architecture/*.md`.
+    pub architecture: Text,
+    /// Everything under `prds/`.
+    pub prds: Text,
+    /// Everything under `specs/` except tickets.
+    pub specs: Text,
+    /// `specs/*/tickets/*.md`. Defaults to the specs list; ticket cards are sub-issues of
+    /// their spec's card either way.
+    #[serde(default)]
+    pub tickets: Option<Text>,
+}
+
+/// The `docs:` block as written, before it's checked against its `store`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct RawDocs {
+    #[serde(default)]
+    store: DocsStoreKind,
+    base_branch: Option<BranchName>,
+    site: Option<Site>,
+    board: Option<KanId>,
+    lists: Option<KanDocLists>,
+    approved_label: Option<Text>,
+    draft_label: Option<Text>,
+    allow_self_approval: Option<bool>,
+}
+
+impl TryFrom<RawDocs> for DocsConfig {
+    type Error = String;
+    fn try_from(raw: RawDocs) -> Result<Self, String> {
+        match raw.store {
+            DocsStoreKind::Git => {
+                let kan_only = [
+                    ("site", raw.site.is_some()),
+                    ("board", raw.board.is_some()),
+                    ("lists", raw.lists.is_some()),
+                    ("approvedLabel", raw.approved_label.is_some()),
+                    ("draftLabel", raw.draft_label.is_some()),
+                    ("allowSelfApproval", raw.allow_self_approval.is_some()),
+                ];
+                if let Some((field, _)) = kan_only.iter().find(|(_, set)| *set) {
+                    return Err(format!("`{field}` is only for `store: kan`; add `store: kan`, or remove it"));
+                }
+                let base_branch = raw.base_branch.ok_or("missing field `baseBranch` (or set `store: kan`)")?;
+                Ok(Self::Git(GitDocs { base_branch }))
+            }
+            DocsStoreKind::Kan => {
+                if raw.base_branch.is_some() {
+                    return Err("`baseBranch` is only for `store: git`: with `store: kan`, approval is a Kan label".to_owned());
+                }
+                let missing = |field: &str| format!("missing field `{field}` (needed with `store: kan`)");
+                Ok(Self::Kan(KanDocs {
+                    site: raw.site,
+                    board: raw.board.ok_or_else(|| missing("board"))?,
+                    lists: raw.lists.ok_or_else(|| missing("lists"))?,
+                    approved_label: raw.approved_label.ok_or_else(|| missing("approvedLabel"))?,
+                    draft_label: raw.draft_label,
+                    allow_self_approval: raw.allow_self_approval.unwrap_or(false),
+                }))
+            }
+        }
+    }
 }
 
 /// One git repo the agent reads. Its name is its folder name in the workspace.

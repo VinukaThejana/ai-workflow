@@ -8,6 +8,7 @@ How aiwf works inside: every command, what `aiwf validate` enforces, how sync an
 
 ```sh
 aiwf init [DOCS_REPO]                    # set up a docs repo; run again to add what's missing and refresh the CI check
+aiwf init --docs-store kan [DOCS_REPO]   # set up a docs folder whose documents live on a Kan board (no git, CI or CODEOWNERS)
 aiwf init --user                         # write the personal config template (~/.config/aiwf/config.yaml)
 aiwf doctor [DOCS_REPO]                  # this machine's setup; inside or given a docs repo, also its repo access and workspace
 aiwf update                              # install the newest release, then run `aiwf sync`
@@ -18,13 +19,13 @@ aiwf hash spec <SPEC>                     # a spec's body hash, for its tickets'
 aiwf citations [files…]                   # every cited `repo/path[:line]` exists in the clones; warns when a mapped file changed
 aiwf drift <SPEC>                         # how far the repos a spec pins have moved; which cited files changed
 aiwf guard <policy>                       # Pre-tool hook for Claude Code, Gemini CLI and Antigravity, written into the workspace by sync
-aiwf docs <subcommand> <policy>           # sync, fetch, pull, push, pr, pr-view for the agent (runs outside the sandbox)
+aiwf docs <subcommand> <policy>           # git store: sync, fetch, pull, push, pr, pr-view; Kan store: sync, fetch, pull, publish (outside the sandbox)
 aiwf repo add [--docs DOCS_REPO] <remote> # safely add a repo to aiwf.yaml (and layers), validate, and sync
 aiwf repo create [--docs DOCS_REPO] <owner/repo> # create a new GitHub repo (private by default) via gh, add to aiwf.yaml, and sync
 aiwf issue show|list|comment|transition|create …  # issue tracker reads and writes for the skills (`aiwf jira` is the old name)
 ```
 
-You run `doctor`, `sync`, `update`, `init` and sometimes `validate`. The skills run `hash`, `citations`, `drift`, `issue` and `docs push`, and Claude Code runs `guard`.
+You run `doctor`, `sync`, `update`, `init` and sometimes `validate`. The skills run `hash`, `citations`, `drift`, `issue` and `docs` (`push`/`pr`, or `pull`/`publish` with the Kan store), and Claude Code runs `guard`.
 
 `hash`, `citations`, `drift` and `issue` take the docs repo as `--docs <DOCS_REPO>` instead. `<SPEC>` is one spec inside it: its key (`AC-12`) or its folder name under `specs/` (`AC-12-evening-boost`).
 
@@ -48,6 +49,8 @@ The engineer picks the **size** first (the workspace CLAUDE.md asks "Which path?
 | Full | Anything else | PRD amendment + spec + one ticket per repo and layer + one QA ticket |
 
 When unsure, choose full. The rules live in `skills/_reference/documents.md`.
+
+With the Kan docs store (see **Docs stores** below) there's no PR: every document is a card, published as a draft, and a reviewer approves the PRD and the spec by applying the approval label in Kan before `/tickets` runs.
 
 **One PR per change** in the docs repo: the PRD amendment, the spec and its tickets go in together and move from `draft` to `approved` in that PR. When the client or PM must sign off the business rules first, the PRD amendment gets its own PR first. Approval is a reviewed merge, which branch protection enforces (see `docs/docs-repo-setup.md`).
 
@@ -113,7 +116,7 @@ A project names its tracker in `aiwf.yaml`'s `tracker:` block, tagged by `kind`.
 | `kind` | Fields | Keys | Status means | Credentials (environment) |
 |---|---|---|---|---|
 | `jira` | `site`, `project`, `intakeProjects`, `issueTypes {epic, task, bug}`, `links {blocks, defect}`, `clarificationStatus` | `AC-12` | the workflow status | `$AIWF_JIRA_TOKEN`, plus `jira.email` in the personal config |
-| `kan` | `site` (e.g. `https://hasthiya-kan.vercel.app`), `board` (public id), `defaultList`, `clarificationList` | the card's public id, e.g. `u53izm228xhr` | the list the card is in | `$AIWF_KAN_TOKEN` (sent as `Authorization: Bearer`) |
+| `kan` | `site` (e.g. `https://hasthiya-kan.vercel.app`), `board` (public id), `defaultList`, `clarificationList` | `<cardPrefix>-<cardNumber>`, e.g. `BET-12` (any case), or the card's public id, e.g. `u53izm228xhr` | the list the card is in | `$AIWF_KAN_TOKEN` (sent as `Authorization: Bearer`) |
 | `linear` | `team` (key, e.g. `ENG`), optional `defaultState`, `clarificationState` | `ENG-123` | the workflow state | `$AIWF_LINEAR_TOKEN` |
 | `github` | `repo` (`owner/name`), `clarificationLabel` | `GH-123` | `open`/`closed`; any other name is a label | `$AIWF_GITHUB_TOKEN`, else `gh auth token` (outside the sandbox only, which can't read `~/.config/gh`) |
 | `none` | | `PROJ-123` or `DRAFT-n` | | |
@@ -141,9 +144,44 @@ aiwf issue transition <KEY> <NAME>          # write: Jira transition, Kan list, 
 aiwf issue create --summary "<s>" --file <md> [--label <l>]... [--status <NAME>] [--type <name>]   # write; prints the key
 ```
 
-Names (statuses, lists, states, labels) match ignoring case, and an unknown one fails with the names that exist. Kan and Linear labels must already exist on the board or team; `--type` is Jira-only. `aiwf doctor` runs the active tracker's own check: the token, plus the Jira project, the Kan board and both configured lists, the Linear team and its states, or the GitHub repo with issues on.
+Names (statuses, lists, states, labels) match ignoring case, and an unknown one fails with the names that exist. Kan resolves `BET-12` through the board: its workspace's `cardPrefix` and each card's `cardNumber`; `list`, `show` and `create` print that key whenever Kan sends both (`show` adds the public id), and the public id otherwise. Kan and Linear labels must already exist on the board or team; `--type` is Jira-only. `aiwf doctor` runs the active tracker's own check: the token, plus the Jira project, the Kan board and both configured lists, the Linear team and its states, or the GitHub repo with issues on.
 
 **Adding a tracker:** a config struct and a `Tracker` variant in `schema.rs`, an `impl TrackerBackend` for the struct (name, key style, sandbox hosts, the skills' wording, `connect`) and an `impl IssueTracker` for its client, both in a new `cli/src/tracker/<name>.rs`, plus one arm in `tracker::configured`. Validation, the sandbox, the guard, doctor and the skills pick it up from the traits.
+
+## Docs stores
+
+`docs.store` says where the documents live. `git` (the default, and what every `docs:` block without `store` means) is the docs repo described everywhere else here: branches, PRs, and approval by a reviewed merge into `docs.baseBranch`. `kan` keeps every document as a card on a Kan board instead, with no git repo, CI or CODEOWNERS.
+
+```yaml
+docs:
+  store: kan
+  site: https://hasthiya-kan.vercel.app   # optional when tracker.kind is kan: the tracker's site is used
+  board: u53izm228xhr                     # the docs board's public id (may be the tracker's board)
+  lists:                                  # list names on that board
+    architecture: Architecture            # ARCHITECTURE.md and architecture/*.md
+    prds: PRDs                            # prds/<area>/prd.md (and evidence notes)
+    specs: Specs                          # specs/<KEY>-<slug>/spec.md (and evidence notes)
+    tickets: Tickets                      # optional; spec tickets, else in the specs list
+  approvedLabel: Approved                 # a person applies it to approve; aiwf never does
+  draftLabel: Draft                       # optional; aiwf puts it on every card it writes
+  # allowSelfApproval: true               # count approvals applied with aiwf's own Kan account
+```
+
+The token is `$AIWF_KAN_TOKEN`, as for the Kan tracker. Create the lists and labels on the board first; `aiwf doctor` names any that are missing.
+
+**The docs folder** holds `aiwf.yaml` and the working copy of the documents, plus `.aiwf/` (written only by `aiwf docs`): `kan-docs-state.json` maps each path to its card with the text's hash at the last sync and its approved hash; `approved/<path>` keeps the text Kan approved; `remote/<path>` holds a card's text when a pull found it changed on both sides. `aiwf.yaml` isn't on the board: share it with the team another way (e.g. a shared drive), since it's what the sandbox and the guard are built from.
+
+**Cards.** One card per managed file (`ARCHITECTURE.md`, `architecture/**/*.md`, `prds/**/*.md`, `specs/**/*.md`). Its title is readable (`PRD · Billing`, `Spec · BET-3 · Boost`, `Ticket · BET-3-boost #01 · API`), its description is the file's markdown, and an HTML comment at its end, `<!-- aiwf:path=prds/billing/prd.md -->`, names the file. A ticket's card is created as a sub-card of its spec's.
+
+**`aiwf docs pull <policy>`** (also run by `aiwf sync` and `aiwf docs sync`) reads every card in the configured lists and writes the files. It never overwrites a local edit: an edit made only here is `kept`; an edit made here and in Kan is a `conflict`, with Kan's text saved to `.aiwf/remote/<path>` to merge. It refuses a card whose marker isn't a managed path, two cards claiming one path, and symlinks or hard links in the folder; a card edited into HTML is skipped. A card with `approvedLabel` is approved: the pull writes `status: approved` into the PRD or spec, and records its hash and a copy under `.aiwf/approved/`. A card without it is written back as `status: draft`. `aiwf docs fetch <policy>` shows what a pull would do, and which files would publish, without writing.
+
+**`aiwf docs publish <policy> [--force]`** (`push` is the same) runs `aiwf validate` first, except the Kan approval check, and stops on any error. Then, for every new or edited file: it refuses a card changed in Kan since the last pull (a `conflict`, unless `--force`), creates or updates the card, puts `draftLabel` on it, and comments on the card what changed. A PRD or spec always goes up as `status: draft` (and the local file follows), and an approved card whose text changed loses `approvedLabel`, so a person approves the new text. Kan caps a new card's description at 10 000 characters: a longer document is created with a short placeholder and then patched in full.
+
+**Approval without git.** `aiwf validate` fails a PRD or spec marked `status: approved` whose text isn't the exact text Kan approved at the last pull, so editing the header approves nothing, and the gates (an approved spec needs its PRD approved; tickets need their spec approved) hold as in git. An approval label applied with the same Kan account aiwf uses (the token's owner, read from the card's activity) doesn't count unless `allowSelfApproval: true`, since the agent holds that token. `<docs>/.aiwf/` is write-locked for the agent in the sandbox and the guard.
+
+**The sandbox and the guard.** `aiwf docs sync|fetch|pull|push|publish <policy>` are sandbox exceptions (they read and write Kan, and `.aiwf/`), and the Kan docs host is an allowed domain. The guard approves `sync`, `fetch` and `pull` without a prompt; the engineer confirms each `publish`. `pr` and `pr-view` don't apply.
+
+**Adding a store:** a variant in `DocsConfig` (`schema.rs`), an `impl DocsBackend` (list, fetch, create, update, mark_draft, comment, approval_problem) in `cli/src/docs_store/<name>.rs`, and its arms in `main.rs`'s `docs` command, `doctor.rs` and `settings.rs`. Pull, publish, conflicts and the approval gate are in `docs_store/mod.rs` and work for any backend.
 
 ## Workspace safety (multi-agent)
 

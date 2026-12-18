@@ -47,7 +47,7 @@ pub fn render_workspace_doc(config: &WorkflowConfig, workspace: &Path, docs: &Pa
         ));
     }
 
-    TEMPLATE
+    crate::skills::store_blocks(TEMPLATE, config.docs.store())
         .replace("{{project}}", &config.project)
         .replace("{{docs}}", &docs.display().to_string())
         .replace("{{workspace}}", &workspace.display().to_string())

@@ -212,6 +212,7 @@ pub fn issue_view(issue: &Value) -> IssueView {
         .collect();
     comments.sort_by(|a, b| a.0.cmp(&b.0));
     IssueView {
+        id: None,
         key: text(&issue["identifier"]),
         title: text(&issue["title"]),
         kind: None,

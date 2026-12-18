@@ -2,6 +2,19 @@
 
 Each release is a `vX.Y.Z` tag. `aiwf update` installs the newest one; then run `aiwf sync` in each docs repo, so its workspace gets the new skills. A **Breaking** entry says exactly what to change in a docs repo; raise its `aiwf:` line in the same PR.
 
+## 0.7.0 (2026-12-19)
+
+Added:
+- **Pluggable docs store.** `docs.store: git | kan` in `aiwf.yaml`. `git` is the default and every existing `docs: { baseBranch: … }` block keeps working unchanged. `kan` keeps the documents as cards on a Kan board, with no docs git repo, CI or CODEOWNERS. Using `store: kan` needs this aiwf, so raise the project's `aiwf:` line to `"0.7.0"`.
+  - Fields: `site` (optional when `tracker.kind` is `kan`), `board`, `lists { architecture, prds, specs, tickets? }`, `approvedLabel`, optional `draftLabel` and `allowSelfApproval`. Token: `$AIWF_KAN_TOKEN`.
+  - `aiwf docs pull <policy>` (also run by `aiwf sync`) writes every card into the docs folder, found by a hidden `<!-- aiwf:path=… -->` marker. It never overwrites local edits: a two-sided change is a conflict, with Kan's text in `.aiwf/remote/`. Cards with `approvedLabel` are recorded as approved in `.aiwf/kan-docs-state.json` and `.aiwf/approved/`.
+  - `aiwf docs publish <policy> [--force]` (`push` is the same) validates, refuses cards edited in Kan since the last pull unless `--force`, creates or updates cards as drafts (`draftLabel`), and comments what changed. It never applies `approvedLabel`, and removes it when approved text changes. Descriptions over Kan's 10 000-character create limit are created short, then patched in full.
+  - Approval without git: `aiwf validate` fails a PRD or spec marked approved whose text isn't what Kan approved, so editing `status:` approves nothing. An approval applied with aiwf's own Kan account doesn't count unless `allowSelfApproval: true`.
+  - `aiwf init --docs-store kan` sets up such a folder. `aiwf doctor` checks the token, the board, every configured list and label, and names any that are missing. The sandbox reaches the Kan docs host, `<docs>/.aiwf/` is write-locked for the agent, and the guard approves `pull`/`fetch`/`sync` but asks before `publish`. The skills and the workspace `AGENTS.md`/`CLAUDE.md` describe pull, publish and approval in Kan instead of branches and PRs.
+- **Kan card keys like `BET-12`.** Kan keys may be `<cardPrefix>-<cardNumber>` (any case) as well as the card's public id. `aiwf issue` resolves them through the board, and `list`, `show` and `create` print them when Kan sends the workspace prefix and card number. `aiwf validate` accepts both shapes in `sources:`, `key:` and `issueKey`.
+
+Compatibility: git docs repos need no change, and their skills render exactly as in 0.6.0. Kan-tracker projects may keep their public-id keys. Run `aiwf sync` after updating.
+
 ## 0.6.0 (2026-12-18)
 
 Added:

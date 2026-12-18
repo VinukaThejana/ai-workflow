@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # /amend: change an approved spec during the build
 
-A developer building a ticket finds that the spec's contract can't hold as written: a field needs another type, an error case was missed, an endpoint needs another shape. Without an amendment the code moves on and the spec stops being true. You record the change in the spec as a Decision, edit only what it changes, and carry it into every ticket that copies or relies on that text. The result is one small docs PR that the developer's code PR links to.
+A developer building a ticket finds that the spec's contract can't hold as written: a field needs another type, an error case was missed, an endpoint needs another shape. Without an amendment the code moves on and the spec stops being true. You record the change in the spec as a Decision, edit only what it changes, and carry it into every ticket that copies or relies on that text. The result is {{#git}}one small docs PR that the developer's code PR links to{{/git}}{{#kan}}an amended spec, approved again in Kan, whose card the developer's code PR links to{{/kan}}.
 
 `/amend` is for **technical** changes inside the spec's existing layers and repos. The business rules (the PRD's BRs) stay as they are.
 
@@ -21,12 +21,21 @@ Read these first and follow them throughout:
 ## Steps
 
 1. **Prepare.**
+{{#git}}
    - Run the preflight in `documents.md` (`aiwf docs sync` fetches both code branches — including the developer's unmerged feature branch — and the docs repo's `origin/{{base_branch}}`).
    - Find the spec (`specs/<KEY>-*/spec.md`). It must be approved on `origin/{{base_branch}}`: check with `git -C "{{docs}}" show origin/{{base_branch}}:specs/<folder>/spec.md`.
      - If it isn't merged yet, there's nothing to amend: switch to that spec's open branch instead and update it with `/spec` and `/tickets` in the PR it's already in. Tell the engineer and stop.
    - Prepare the amendment branch **yourself** (never ask the engineer to switch branches): stash any unrelated WIP if needed, and create `amend-<KEY>-<short-slug>` from fresh `origin/{{base_branch}}` (`git -C "{{docs}}" switch -c amend-<KEY>-<short-slug> --no-track origin/{{base_branch}}`) — unless already on an amendment branch for this change.
    - Read the spec, its `notes/evidence.md`, every file in its `tickets/` folder, and `{{docs}}/ARCHITECTURE.md`'s **Hard rules** (and **Money** if the spec touches money).
    - *Done when* the preflight passed, you're on the amendment branch, and you've read the approved spec and its tickets.
+{{/git}}
+{{#kan}}
+   - Run the preflight in `documents.md` (`aiwf docs sync` fetches the code branches — including the developer's unmerged feature branch — and pulls the documents from Kan).
+   - Find the spec (`specs/<KEY>-*/spec.md`). It must be approved in Kan: `{{docs}}/.aiwf/approved/specs/<folder>/spec.md` exists and matches it.
+     - If it isn't approved yet, there's nothing to amend: update the draft with `/spec` and `/tickets` instead. Tell the engineer and stop.
+   - Read the spec, its `notes/evidence.md`, every file in its `tickets/` folder, and `{{docs}}/ARCHITECTURE.md`'s **Hard rules** (and **Money** if the spec touches money).
+   - *Done when* the preflight passed and you've read the approved spec and its tickets.
+{{/kan}}
 
 2. **Take in the change.** The engineer describes what had to change, in the argument or in reply. Find out, asking only for what's missing:
    - which ticket they were building;
@@ -42,7 +51,7 @@ Read these first and follow them throughout:
 
 3. **Decide whether it's an amendment.** Put this to the engineer as one question with your recommended answer:
    - **The code is wrong; the spec stands.** No amendment. The developer changes the code to match the contract. If wrong code has already reached `{{base_branch}}`, that's `/bug-spec`. Stop.
-   - **A business rule changes.** A BR's worked examples no longer hold, or users would see something the PRD doesn't say. That's a PRD change: run `/prd` on this branch to amend the BR (the client may need to agree), then run `/amend` again. Stop.
+   - **A business rule changes.** A BR's worked examples no longer hold, or users would see something the PRD doesn't say. That's a PRD change: {{#git}}run `/prd` on this branch to amend the BR{{/git}}{{#kan}}run `/prd` to amend the BR{{/kan}} (the client may need to agree), then run `/amend` again. Stop.
    - **Too big for an amendment.** It adds a layer or a repo the spec doesn't pin, needs a new table or a change to how money is computed in a `lite` spec, or reworks most of the contracts. Stop and tell the engineer it needs a new design through `/spec`.
    - **A technical change, and the business rules hold.** Amend. Go on.
    - *Done when* the engineer has chosen. Continue only for the last answer.
@@ -99,18 +108,35 @@ Read these first and follow them throughout:
 
 9. **Tracker.** Leave statuses alone; the PM moves tickets. For each affected ticket that has a tracker issue (`issueKey`), write a short comment as `tracker.md` says: the contract changed, the spec path and `D-<n>`, and, for a built ticket, that its work must be reopened.
 
+{{#git}}
 10. **Commit, push and open/update the PR** following `documents.md` (**Git and PRs**):
     - Stage only the amended spec, evidence note and ticket files, and commit.
     - Write `{{workspace}}/.aiwf/pr.md` (`title: "Amend <KEY>: <what changed>"`, `draft: false`) listing Decision `D-<n>`, which spec sections changed, affected tickets (flagging built tickets to reopen), and the code branch that triggered it.
     - Run `aiwf docs pr {{workspace}}/.aiwf/guard.json`.
+{{/git}}
+{{#kan}}
+10. **Publish to Kan** following `documents.md` (**Kan docs board**):
+    - Leave the spec's `status:` as it is. Run `aiwf docs publish {{workspace}}/.aiwf/guard.json` (the engineer confirms it): the spec goes back to draft with its approval withdrawn, and the amended tickets are updated, each card commented with what changed.
+    - In the hand-off, list Decision `D-<n>`, which spec sections changed, affected tickets (flagging built tickets to reopen), and the code branch that triggered it, for the reviewer who re-approves the spec.
+{{/kan}}
 
 11. **Hand off.** Tell the engineer:
     - the Decision, in one line;
     - which spec sections changed;
     - the ticket table: number, repo, status, what changed, and **reopen** on each built ticket;
+{{#git}}
     - the branch, commit and **PR link**;
+{{/git}}
+{{#kan}}
+    - the cards published (keys and paths), and that the spec waits for re-approval in Kan;
+{{/kan}}
     - any warnings;
     - the tracker steps.
 
     Then the next move:
+{{#git}}
     - link that docs PR from the code PR that needed it. The docs PR merges first, or together with the code PR, never after it.
+{{/git}}
+{{#kan}}
+    - link the spec's card from the code PR that needed it. The code PR merges only once the amended spec is approved again in Kan.
+{{/kan}}

@@ -1,17 +1,29 @@
 ---
 name: workspace-sync
-description: Refresh the {{project}} workspace's read-only code repos AND fetch the docs repo's remote branches. Use at the start of every /ask, /prd, /spec, /bug-spec, /tickets or /amend session, and on request.
+description: Refresh the {{project}} workspace's read-only code repos AND {{#git}}fetch the docs repo's remote branches{{/git}}{{#kan}}pull the documents from the Kan docs board{{/kan}}. Use at the start of every /ask, /prd, /spec, /bug-spec, /tickets or /amend session, and on request.
 ---
 
+{{#git}}
 # Sync the {{project}} workspace and docs repo
 
 The code repos in this workspace are read-only clones used only for context. `aiwf docs sync` updates both them (fetching every branch and fast-forwarding each clean clone to its base branch) and the docs repo's remote branches (fast-forwarding local `{{base_branch}}` when safe and reporting the docs repo's branch/dirty/merged state). Other code branches are read as `origin/<branch>` (`{{workspace}}/.aiwf/reference/branches.md`).
+{{/git}}
+{{#kan}}
+# Sync the {{project}} workspace and docs
+
+The code repos in this workspace are read-only clones used only for context. `aiwf docs sync` updates both them (fetching every branch and fast-forwarding each clean clone to its base branch) and the documents in `{{docs}}` (pulling every card from the Kan docs board and recording which are approved; local edits are never overwritten). Other code branches are read as `origin/<branch>` (`{{workspace}}/.aiwf/reference/branches.md`).
+{{/kan}}
 
 ## Steps
 
 1. Check when the workspace was last synced: read `syncedAt` and `skipped` in `{{workspace}}/.aiwf/state.json`.
 2. {{sync_step}}
+{{#git}}
 3. Report the code repo output in one short table (status and commit), and note the docs repo's current branch / status if anything needs attention (dirty files, already-merged branch, behind `origin/{{base_branch}}`).
+{{/git}}
+{{#kan}}
+3. Report the code repo output in one short table (status and commit), and the docs pull's report if anything needs attention (`conflict`, `kept`, `gone`, `skipped` or `refused` lines; `documents.md` § **Kan docs board** says what each means).
+{{/kan}}
 4. For every `skipped` code repo, explain the reason in plain words and say what the engineer should do. A skipped clone usually has local changes or sits on the wrong branch, and only a person should decide what happens to those changes. Until then, say which commit you're reading that repo at: what you write about it is only as current as that commit.
 
 If `aiwf` isn't found, ask the engineer to install it (the README's **Manual setup**) and stop.

@@ -36,6 +36,7 @@ Prefer to do it yourself? See [Manual setup](#manual-setup).
 ```
 
 - **The docs repo** is where the documents live. The agent branches, commits, pushes and opens PRs **here** for you; a document counts as approved once a teammate reviews and merges it.
+  - **Or a Kan board** (`docs.store: kan`): then `docs/` is a plain folder, not a git repo. Each document is a card; the agent pulls and publishes them (`aiwf docs pull`, `aiwf docs publish`), and a teammate approves a document by applying the approval label to its card. See the [reference](docs/REFERENCE.md#docs-stores).
 - **The workspace** is for the agent. It reads the code there, but it writes only into the docs repo. Never work in it yourself; `aiwf sync` refreshes it.
 - **The skills** (`/ask`, `/prd`, `/spec`, `/bug-spec`, `/tickets`, `/amend`) are installed into both `.agents/skills/` (Gemini CLI, Antigravity, Codex, Cursor, OpenCode…) and `.claude/skills/` (Claude Code), along with `AGENTS.md`, `GEMINI.md` and `CLAUDE.md`. They exist only in the workspace.
 
@@ -54,7 +55,7 @@ Prefer to do it yourself? See [Manual setup](#manual-setup).
    | change an approved spec because the build showed it must differ | `/amend AC-12 the boost needs a cap field because…` | the spec change as a Decision, carried into every affected ticket, and an amendment PR |
 
    Each skill asks you questions in rounds, each with a recommended answer; reply "yes" to accept it. It ends with a fresh-eyes review and opens/updates the docs PR for you. No ticket yet? It uses a `DRAFT-1`-style key. The project's issue tracker (Jira, Kan, Linear, GitHub Issues, or none) is set in `aiwf.yaml`'s `tracker:` block; the skills read and update it with `aiwf issue`, and ask you before every write. You can also ask the agent in plain chat to *"address the PR review comments"*, *"update from main"* / *"merge with `<teammate>`'s branch"*, *"switch to `<other feature>`"*, or *"add/create repo `<owner>/<repo>`"*.
-3. **Review and merge:** a teammate reviews the PR that the agent opened, and merging approves it.
+3. **Review and merge:** a teammate reviews the PR that the agent opened, and merging approves it. (With the Kan docs store: a teammate reviews the cards and applies the approval label; the agent's next `aiwf docs pull` records it.)
 
 Good to know:
 - **The agent handles all routine docs-repo git and PR work for you** without prompting: syncing the workspace, fetching `main`, creating/switching/cleaning up merged branches, stashing WIP when you context-switch, merging `origin/main` (including renumbering colliding `BR-n` ids), committing, pushing, opening/updating GitHub PRs (with `gh`), and reading PR review comments. It never commits or pushes directly to `main`, never force-pushes, and never discards work. Code repos stay strictly read-only. Jira writes and anything unusual still ask.
@@ -72,6 +73,7 @@ aiwf doctor     # is everything set up? Inside a docs repo it checks that projec
 aiwf sync       # refresh the workspace: pull every repo, re-index, reinstall the skills (skills usually run it for you)
 aiwf update     # install the newest aiwf; afterwards, run `aiwf sync` in each docs repo
 aiwf init       # set up a new project's docs repo; run it again after an update to refresh the CI check
+                # (`aiwf init --docs-store kan` for documents on a Kan board: no git, CI or CODEOWNERS)
 ```
 
 `doctor`, `sync` and `init` work on the docs repo you're in, or take its path: `aiwf sync ~/projects/pandyt/workflow/ting/docs`. `aiwf <command> --help` has examples. The full list is in the [reference](docs/REFERENCE.md#commands).
@@ -124,7 +126,7 @@ aiwf sync       # in each docs repo, so its workspace gets the new skills
 | **Spec** | *How* to build it: one contract per layer, plus scenarios that prove each BR |
 | **Layer** | A kind of contract, set in `aiwf.yaml`: database, API, mobile app… Each ticket belongs to one layer |
 | **Ticket** | One repo's share of a spec, with its contract copied in, so a developer needs nothing else |
-| **Key** | The tracker key a document is filed under (`AC-12` in Jira or Linear, `GH-12` in GitHub Issues, a Kan card id like `u53izm228xhr`), or `DRAFT-n` before there is one |
+| **Key** | The tracker key a document is filed under (`AC-12` in Jira or Linear, `GH-12` in GitHub Issues, a Kan card key like `BET-12` or card id like `u53izm228xhr`), or `DRAFT-n` before there is one |
 | **Tier** | The size of a change: **0** (no documents), **Lite** (small spec, at most two tickets) or **Full** |
 | **Architecture map** | `ARCHITECTURE.md` (+ `architecture/`): how the project fits together, with its hard rules. The skills read it first |
 | **Pin** | A spec records the commits and requirement text it was written from, so aiwf can tell when either changes |

@@ -7,7 +7,7 @@
 use crate::config::CONFIG_FILE;
 use crate::guard::GuardPolicy;
 use crate::paths::absolute;
-use crate::schema::WorkflowConfig;
+use crate::schema::{DocsStoreKind, WorkflowConfig};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -28,9 +28,11 @@ pub const POLICY_FILE: &str = ".aiwf/guard.json";
 ///   nor the docs repo's `.git/config` and `.git/hooks`, which the unsandboxed push trusts;
 /// - reads: not the secret files found in the clones, nor `~/.ssh`, `~/.aws`, `~/.gnupg`,
 ///   `~/.config/gh` or the personal aiwf config;
-/// - network: only the active issue tracker's API hosts ([`crate::tracker::TrackerBackend::allowed_domains`]);
+/// - network: only the active issue tracker's API hosts ([`crate::tracker::TrackerBackend::allowed_domains`]),
+///   plus the Kan docs host with `docs.store: kan`;
 /// - no unsandboxed fallback, and no bypass-permissions mode. The exceptions are the exact
-///   `aiwf docs <sync|fetch|pull|push|pr|pr-view> <policy>` calls ([`crate::docs`]) and
+///   `aiwf docs <sync|fetch|pull|push|pr|pr-view> <policy>` calls ([`crate::docs`]; with
+///   `docs.store: kan`, `<sync|fetch|pull|push|publish>`, [`crate::docs_store`]) and
 ///   `aiwf repo <add|create> --docs <docs>` ([`crate::repo`], never auto-approved, so Claude Code
 ///   always asks the engineer to confirm the exact repo before running);
 /// - no prompts for sandboxed commands (`autoAllowBashIfSandboxed`): the sandbox is what keeps
@@ -60,17 +62,19 @@ pub fn workspace_settings(
         bail!("the docs repo ({}) must not live inside the code repo {}", docs.display(), repo.display());
     }
 
+    let store = config.docs.store();
     let policy = GuardPolicy {
         workspace: workspace.to_path_buf(),
         code_repos,
         docs: docs.clone(),
-        docs_base_branch: config.docs.base_branch.to_string(),
+        docs_base_branch: config.docs.base_branch().map_or_else(String::new, ToString::to_string),
+        docs_store: store,
         deny: config.deny.iter().map(ToString::to_string).collect(),
     };
 
     // Files sync owns. The agent must not edit them, or it could loosen its own safety settings
     // (the guard policy, these settings, the skills) or rewrite the config sync reads next time.
-    let protected = [
+    let mut protected = vec![
         workspace.join(".aiwf/guard.json"),
         workspace.join(".aiwf/state.json"),
         workspace.join(".aiwf/skills.json"),
@@ -87,6 +91,11 @@ pub fn workspace_settings(
         docs.join(".git/config"),
         docs.join(".git/hooks/**"),
     ];
+    if store == DocsStoreKind::Kan {
+        // The sync state and approved snapshots only `aiwf docs pull`/`publish` may write: the
+        // approval gate trusts them.
+        protected.push(docs.join(format!("{}/**", crate::docs_store::META_DIR)));
+    }
 
     let locked = locked_repo_entries(&policy.code_repos);
 
@@ -104,7 +113,7 @@ pub fn workspace_settings(
 
     let sandbox = match config.sandbox.enabled {
         true => {
-            let mut excluded = docs_excluded_commands(workspace);
+            let mut excluded = docs_excluded_commands(workspace, store);
             excluded.push(repo_add_command(&docs));
             excluded.push(repo_create_command(&docs));
             sandbox(config, workspace, &policy.code_repos, &locked, &protected, &excluded)
@@ -161,9 +170,31 @@ fn locked_repo_entries(code_repos: &[PathBuf]) -> Vec<LockedEntry> {
     locked
 }
 
-/// The `aiwf docs` subcommands allowed outside the sandbox and auto-approved by the guard when
-/// given the exact policy path.
+/// The `aiwf docs` subcommands of a git docs repo, allowed outside the sandbox and auto-approved
+/// by the guard when given the exact policy path.
 pub const DOCS_SUBCOMMANDS: &[&str] = &["sync", "fetch", "pull", "push", "pr", "pr-view"];
+
+/// The `aiwf docs` subcommands of a Kan docs store, allowed outside the sandbox. `push` is
+/// another name for `publish`.
+pub const KAN_DOCS_SUBCOMMANDS: &[&str] = &["sync", "fetch", "pull", "push", "publish"];
+
+/// The `aiwf docs` subcommands a store runs outside the sandbox.
+pub fn docs_subcommands(store: DocsStoreKind) -> &'static [&'static str] {
+    match store {
+        DocsStoreKind::Git => DOCS_SUBCOMMANDS,
+        DocsStoreKind::Kan => KAN_DOCS_SUBCOMMANDS,
+    }
+}
+
+/// The ones the guard approves without asking. A git push only proposes a change, which a PR
+/// review approves; a Kan publish rewrites the team's cards (and withdraws approvals), so the
+/// engineer confirms each one, like every other tracker write.
+pub fn auto_approved_docs_subcommands(store: DocsStoreKind) -> &'static [&'static str] {
+    match store {
+        DocsStoreKind::Git => DOCS_SUBCOMMANDS,
+        DocsStoreKind::Kan => &["sync", "fetch", "pull"],
+    }
+}
 
 /// The exact command the agent runs to push the docs repo.
 pub fn docs_push_command(workspace: &Path) -> String {
@@ -171,10 +202,11 @@ pub fn docs_push_command(workspace: &Path) -> String {
 }
 
 /// Every exact `aiwf docs` command listed in `sandbox.excludedCommands`. Each one takes only the
-/// write-locked policy file path, so nothing the agent writes can steer its target repo or remote.
-pub fn docs_excluded_commands(workspace: &Path) -> Vec<String> {
+/// write-locked policy file path, so nothing the agent writes can steer its target repo, remote
+/// or board.
+pub fn docs_excluded_commands(workspace: &Path, store: DocsStoreKind) -> Vec<String> {
     let policy = workspace.join(POLICY_FILE);
-    DOCS_SUBCOMMANDS.iter().map(|sub| format!("aiwf docs {sub} {}", policy.display())).collect()
+    docs_subcommands(store).iter().map(|sub| format!("aiwf docs {sub} {}", policy.display())).collect()
 }
 
 /// The `aiwf repo add` prefix listed in `sandbox.excludedCommands` so the agent can propose adding
@@ -208,7 +240,12 @@ fn sandbox(
     let mut deny_read: Vec<String> = secret_files(config, workspace, code_repos).iter().map(|path| path.display().to_string()).collect();
     deny_read.extend(PRIVATE_HOME_PATHS.iter().map(|path| (*path).to_owned()));
 
-    let allowed_domains: Vec<String> = crate::tracker::active(config).map(|tracker| tracker.allowed_domains()).unwrap_or_default();
+    let mut allowed_domains: Vec<String> = crate::tracker::active(config).map(|tracker| tracker.allowed_domains()).unwrap_or_default();
+    if let Some(host) = crate::docs_store::kan::host(config)
+        && !allowed_domains.contains(&host)
+    {
+        allowed_domains.push(host);
+    }
 
     json!({
         "enabled": true,
@@ -299,6 +336,11 @@ fn guard_hook_command(workspace: &Path, guard_binary: &Path) -> String {
 /// Writes `.claude/settings.json`, `.gemini/settings.json`, `.agents/hooks.json` and
 /// `.aiwf/guard.json` into the workspace.
 pub fn write_workspace_settings(config: &WorkflowConfig, workspace: &Path, docs_root: &Path) -> Result<()> {
+    if config.docs.store() == DocsStoreKind::Kan {
+        // The sandbox write-locks it, so it must exist before the agent's first session.
+        let meta = docs_root.join(crate::docs_store::META_DIR);
+        std::fs::create_dir_all(&meta).with_context(|| format!("can't create {}", meta.display()))?;
+    }
     let binary = std::env::current_exe().context("can't locate the aiwf binary for the guard hook")?;
     let (settings, policy) = workspace_settings(config, workspace, docs_root, &binary)?;
     write_json(&workspace.join(SETTINGS_FILE), &settings)?;

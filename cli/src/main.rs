@@ -53,8 +53,12 @@ Joining a project? Clone its docs repo instead; everything is already there.")]
         docs: PathBuf,
         /// Write your personal config template (~/.config/aiwf/config.yaml, or $AIWF_CONFIG)
         /// instead. Needed only for an SSH alias, a Jira login, or a workspace in another place.
-        #[arg(long, conflicts_with = "docs")]
+        #[arg(long, conflicts_with_all = ["docs", "docs_store"])]
         user: bool,
+        /// Where the documents live: `git` (this folder is a git repo; the default) or `kan`
+        /// (cards on a Kan board, synced into this folder: no git, CI or CODEOWNERS).
+        #[arg(long, value_enum, default_value_t = DocsStoreArg::Git)]
+        docs_store: DocsStoreArg,
     },
     /// Install the newest aiwf release (a vX.Y.Z tag on GitHub), then tell you to run
     /// `aiwf sync` so your workspaces get its skills.
@@ -177,29 +181,49 @@ Examples, from inside the docs repo:
     },
 }
 
+/// With `docs.store: kan` in `aiwf.yaml`, `sync`, `fetch`, `pull`, `push` and `publish` work on
+/// the Kan docs board instead of git, and `pr`/`pr-view` refuse: review happens in Kan.
 #[derive(Subcommand)]
 enum DocsCmd {
-    /// Sync the workspace's read-only code repos AND fetch the docs repo's remote branches.
-    /// Runs outside the sandbox (`aiwf sync` adds this exact call to `excludedCommands`).
+    /// Sync the workspace's read-only code repos AND fetch the docs repo's remote branches (Kan:
+    /// pull the docs board). Runs outside the sandbox (`aiwf sync` adds this exact call to
+    /// `excludedCommands`).
     Sync {
         /// The workspace's `.aiwf/guard.json`, which names the docs repo.
         policy: PathBuf,
     },
     /// Fetch all branches from the docs repo's origin, safely fast-forward the base branch, and
-    /// print the docs repo's git status (branch, dirty files, ahead/behind, merged state).
+    /// print the docs repo's git status (branch, dirty files, ahead/behind, merged state). Kan:
+    /// show what a pull would change and which files would publish, changing nothing.
     Fetch {
         /// The workspace's `.aiwf/guard.json`, which names the docs repo.
         policy: PathBuf,
     },
-    /// Fetch and fast-forward the docs repo's current branch from origin.
+    /// Fetch and fast-forward the docs repo's current branch from origin. Kan: write the docs
+    /// board's cards into the docs folder and record which are approved; local edits are never
+    /// overwritten.
     Pull {
         /// The workspace's `.aiwf/guard.json`, which names the docs repo.
         policy: PathBuf,
     },
     /// Push the docs repo's current branch to origin. Refuses the base branch and never forces.
+    /// Kan: the same as `publish`.
     Push {
         /// The workspace's `.aiwf/guard.json`, which names the docs repo.
         policy: PathBuf,
+        /// Kan only: overwrite cards edited in Kan since the last pull.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Kan only: validate, then create or update the card of every new or edited document as a
+    /// draft (withdrawing any approval of changed text) and comment what changed. Refuses to
+    /// overwrite a card edited in Kan since the last pull unless --force. Never approves.
+    Publish {
+        /// The workspace's `.aiwf/guard.json`, which names the docs repo.
+        policy: PathBuf,
+        /// Overwrite cards edited in Kan since the last pull.
+        #[arg(long)]
+        force: bool,
     },
     /// Push the docs repo's current branch and create or update its GitHub PR from
     /// `<workspace>/.aiwf/pr.md`. Refuses the base branch.
@@ -213,6 +237,21 @@ enum DocsCmd {
         /// The workspace's `.aiwf/guard.json`, which names the docs repo.
         policy: PathBuf,
     },
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum DocsStoreArg {
+    Git,
+    Kan,
+}
+
+impl From<DocsStoreArg> for aiwf::schema::DocsStoreKind {
+    fn from(arg: DocsStoreArg) -> Self {
+        match arg {
+            DocsStoreArg::Git => Self::Git,
+            DocsStoreArg::Kan => Self::Kan,
+        }
+    }
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -351,7 +390,7 @@ enum IssueCmd {
 
 fn main() -> ExitCode {
     match Cli::parse().command {
-        Cmd::Init { docs, user: false } => init(&docs),
+        Cmd::Init { docs, user: false, docs_store } => init(&docs, docs_store.into()),
         Cmd::Init { user: true, .. } => init_user(),
         Cmd::Update => update(),
         Cmd::Validate { docs } => validate(&docs),
@@ -519,8 +558,8 @@ fn doctor(docs: Option<&Path>) -> ExitCode {
     }
 }
 
-fn init(docs: &Path) -> ExitCode {
-    let outcomes = match aiwf::init::init_docs_repo(docs) {
+fn init(docs: &Path, store: aiwf::schema::DocsStoreKind) -> ExitCode {
+    let outcomes = match aiwf::init::init_docs_folder(docs, store) {
         Ok(outcomes) => outcomes,
         Err(error) => {
             eprintln!("error   {error:#}");
@@ -629,6 +668,9 @@ fn repo_cmd(action: RepoCmd) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let action_docs = match &action {
+        RepoCmd::Add { docs, .. } | RepoCmd::Create { docs, .. } => docs.clone(),
+    };
     let (verb, result) = match action {
         RepoCmd::Add { docs, remote, name, branch, language, role, layers, no_sync } => {
             let request = aiwf::repo::AddRepoRequest { remote, name, branch, language, role, layers, no_sync };
@@ -675,11 +717,28 @@ fn repo_cmd(action: RepoCmd) -> ExitCode {
         skipped = outcome.sync_results.iter().filter(|result| result.is_skipped()).count();
         println!("\n{} synced, {skipped} skipped", outcome.sync_results.len() - skipped);
     }
-    println!("\nnext: commit {CONFIG_FILE} on a docs branch and open a PR (`aiwf docs pr`) so the team gets this repo too.");
+    let kan = load_workflow_config(&action_docs).is_ok_and(|config| config.docs.kan().is_some());
+    if kan {
+        println!("\nnext: share the updated {CONFIG_FILE} with the team (it isn't on the Kan docs board), so they get this repo too.");
+    } else {
+        println!("\nnext: commit {CONFIG_FILE} on a docs branch and open a PR (`aiwf docs pr`) so the team gets this repo too.");
+    }
     if skipped > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
 fn docs_cmd(action: DocsCmd) -> ExitCode {
+    let policy_path = match &action {
+        DocsCmd::Sync { policy } | DocsCmd::Fetch { policy } | DocsCmd::Pull { policy } | DocsCmd::Pr { policy } | DocsCmd::PrView { policy } => policy,
+        DocsCmd::Push { policy, .. } | DocsCmd::Publish { policy, .. } => policy,
+    };
+    // `aiwf.yaml` (write-locked to the agent) decides the store; a git docs repo runs exactly as
+    // before, even when its config doesn't load.
+    if let Ok(policy) = read_policy(policy_path)
+        && let Ok(config) = load_workflow_config(&policy.docs)
+        && config.docs.kan().is_some()
+    {
+        return kan_docs_cmd(action, &policy, &config);
+    }
     let run = |policy_path: &Path, f: fn(&GuardPolicy) -> anyhow::Result<String>| -> ExitCode {
         match read_policy(policy_path).map_err(anyhow::Error::msg).and_then(|policy| f(&policy)) {
             Ok(report) => {
@@ -696,9 +755,47 @@ fn docs_cmd(action: DocsCmd) -> ExitCode {
         DocsCmd::Sync { policy } => docs_sync(&policy),
         DocsCmd::Fetch { policy } => run(&policy, |p| fetch_docs(p).map(|status| status.format())),
         DocsCmd::Pull { policy } => run(&policy, pull_docs),
-        DocsCmd::Push { policy } => run(&policy, push_docs),
+        DocsCmd::Push { force: true, .. } => {
+            eprintln!("error   the git docs repo is never force-pushed; --force is only for `docs.store: kan`");
+            ExitCode::FAILURE
+        }
+        DocsCmd::Push { policy, force: false } => run(&policy, push_docs),
+        DocsCmd::Publish { .. } => {
+            eprintln!("error   `aiwf docs publish` is for `docs.store: kan`; this docs repo is git: use `aiwf docs pr` (or `aiwf docs push`)");
+            ExitCode::FAILURE
+        }
         DocsCmd::Pr { policy } => run(&policy, open_or_update_pr),
         DocsCmd::PrView { policy } => run(&policy, view_pr),
+    }
+}
+
+/// `aiwf docs …` for `docs.store: kan`: the docs board, through [`aiwf::docs_store`].
+fn kan_docs_cmd(action: DocsCmd, policy: &GuardPolicy, config: &aiwf::schema::WorkflowConfig) -> ExitCode {
+    use aiwf::docs_store::{kan, publish, pull, status};
+    if let DocsCmd::Sync { .. } = action {
+        return sync(&policy.docs);
+    }
+    if let DocsCmd::Pr { .. } | DocsCmd::PrView { .. } = action {
+        eprintln!("error   this project's docs are on a Kan board: there are no PRs. Publish with `aiwf docs publish`; review and approval happen on the cards in Kan");
+        return ExitCode::FAILURE;
+    }
+    let result = kan::connect(config).and_then(|client| match action {
+        DocsCmd::Fetch { .. } => status(&client, &policy.docs).map(|report| report.format("status")).map(|text| (text, 0)),
+        DocsCmd::Pull { .. } => pull(&client, &policy.docs, false).map(|report| (report.format("pulled"), report.problems())),
+        DocsCmd::Push { force, .. } | DocsCmd::Publish { force, .. } => {
+            publish(&client, &policy.docs, config, force).map(|report| (report.format("published"), report.problems()))
+        }
+        DocsCmd::Sync { .. } | DocsCmd::Pr { .. } | DocsCmd::PrView { .. } => unreachable!("handled above"),
+    });
+    match result {
+        Ok((report, problems)) => {
+            println!("{report}");
+            if problems > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+        }
+        Err(error) => {
+            eprintln!("error   {error:#}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -759,8 +856,22 @@ fn sync(docs: &Path) -> ExitCode {
     {
         println!("\naiwf {latest} is out (you have {}): run `aiwf update`, then sync again", Version::current());
     }
+    let mut docs_problems = 0;
+    if config.docs.kan().is_some() {
+        println!("\ndocs (Kan board):");
+        match aiwf::docs_store::kan::connect(&config).and_then(|client| aiwf::docs_store::pull(&client, docs, false)) {
+            Ok(report) => {
+                println!("{}", report.format("pulled"));
+                docs_problems = report.problems();
+            }
+            Err(error) => {
+                eprintln!("error   can't pull the docs board: {error:#}");
+                docs_problems = 1;
+            }
+        }
+    }
     println!("\nnext: cd {} && <start your agent: claude | gemini | agy | codex>", workspace.display());
-    if skipped > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+    if skipped > 0 || docs_problems > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
 /// Loads a workspace's `.aiwf/guard.json`.

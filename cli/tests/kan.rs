@@ -184,3 +184,54 @@ fn kan_errors_carry_its_message() {
     )]);
     assert_eq!(client(&server).doctor().unwrap_err().to_string(), "Kan answered 401 for GET /users/me: Invalid API key");
 }
+
+/// A board in workspace `BET`, holding card #7 (`CARD`) in Backlog.
+fn numbered_board() -> serde_json::Value {
+    let mut board = board();
+    board["workspace"] = json!({ "publicId": "ws0000000001", "cardPrefix": "bet" });
+    board["lists"][0]["cards"] = json!([{ "publicId": CARD, "cardNumber": 7, "title": "Evening boost" }]);
+    board
+}
+
+#[test]
+fn card_keys_like_bet_7_resolve_on_the_board_and_show_as_the_friendly_key() {
+    let mut numbered = card();
+    numbered["cardNumber"] = json!(7);
+    numbered["list"]["board"]["workspace"]["cardPrefix"] = json!("BET");
+    let server = MockServer::start(vec![
+        route("GET", &format!("/boards/{BOARD}"), 200, numbered_board()),
+        route("GET", &format!("/cards/{CARD}"), 200, numbered),
+        route("GET", &format!("/cards/{CARD}/activities"), 200, json!({ "results": [], "nextCursor": null })),
+    ]);
+    let kan = client(&server);
+    assert_eq!(kan.resolve("bet-7").unwrap(), CARD, "any case");
+    assert_eq!(kan.resolve(CARD).unwrap(), CARD, "a public id passes through");
+
+    let rendered = render_issue(&kan.show("BET-7").unwrap(), "list");
+    assert!(rendered.starts_with(&format!("# BET-7: Evening boost\n\nId: {CARD} · List: Backlog")), "{rendered}");
+
+    assert_eq!(kan.resolve("BET-8").unwrap_err().to_string(), "no card BET-8 on board 'Ting'");
+    assert_eq!(kan.resolve("ACME-7").unwrap_err().to_string(), "'ACME-7' isn't on board 'Ting': its cards are numbered BET-n");
+    assert!(kan.resolve("DRAFT-3").unwrap_err().to_string().starts_with("'DRAFT-3' isn't a Kan key"));
+}
+
+#[test]
+fn list_and_create_give_friendly_keys_when_the_workspace_has_a_prefix() {
+    let cards = json!({ "results": [
+        { "publicId": CARD, "cardNumber": 7, "title": "Evening boost", "list": { "publicId": "list0backlog", "name": "Backlog" }, "labels": [] },
+        { "publicId": "c4rd00000002", "title": "No number", "list": { "publicId": "list0backlog", "name": "Backlog" }, "labels": [] },
+    ], "total": 2 });
+    let mut created = card();
+    created["cardNumber"] = json!(12);
+    created["list"]["board"]["workspace"]["cardPrefix"] = json!("BET");
+    let server = MockServer::start(vec![
+        route("GET", &format!("/boards/{BOARD}"), 200, numbered_board()),
+        route("GET", &format!("/boards/{BOARD}/cards"), 200, cards),
+        route("POST", "/cards", 201, created),
+    ]);
+    let keys: Vec<String> = client(&server).list(None).unwrap().into_iter().map(|issue| issue.key).collect();
+    assert_eq!(keys, ["BET-7", "c4rd00000002"]);
+
+    let issue = NewIssue { summary: "Evening boost", body: "b", issue_type: None, labels: &[], status: None };
+    assert_eq!(client(&server).create(&issue).unwrap(), "BET-12");
+}

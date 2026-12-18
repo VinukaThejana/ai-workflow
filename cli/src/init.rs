@@ -5,8 +5,12 @@
 //! starting points the project fills in: written when missing, never touched after. **Managed**
 //! files (the CI check) belong to aiwf: re-running `aiwf init` refreshes them to this binary's
 //! copy, so a project picks up a fixed CI check by updating aiwf and running `aiwf init` again.
+//!
+//! With `--docs-store kan` the folder isn't a git repo: `aiwf.yaml` gets a Kan `docs:` block,
+//! and the git-only files (CODEOWNERS, the CI check) are left out.
 
 use crate::release::{SOURCE, Version};
+use crate::schema::DocsStoreKind;
 use anyhow::{Context, bail};
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -33,9 +37,14 @@ pub struct Scaffold {
 }
 
 impl Scaffold {
-    /// The file's contents as this binary writes them.
+    /// The file's contents as this binary writes them, for a git docs repo.
     pub fn render(&self) -> String {
-        render(self.template)
+        render(self.template, DocsStoreKind::Git)
+    }
+
+    /// Whether a docs folder on `store` gets this file: CODEOWNERS and the CI check are git's.
+    fn wanted(&self, store: DocsStoreKind) -> bool {
+        store == DocsStoreKind::Git || !self.path.starts_with(".github/")
     }
 }
 
@@ -67,8 +76,24 @@ pub fn workflow_template() -> String {
     scaffold(crate::config::CONFIG_FILE).render()
 }
 
-fn render(template: &str) -> String {
-    template.replace("{{aiwf_version}}", &Version::current().to_string()).replace("{{aiwf_source}}", SOURCE)
+/// `aiwf.yaml` as `aiwf init --docs-store <store>` writes it.
+pub fn workflow_template_for(store: DocsStoreKind) -> String {
+    render(scaffold(crate::config::CONFIG_FILE).template, store)
+}
+
+/// The `docs:` block of `aiwf.yaml`, per store.
+const DOCS_BLOCK_GIT: &str = include_str!("../../templates/docs-store-git.yaml");
+const DOCS_BLOCK_KAN: &str = include_str!("../../templates/docs-store-kan.yaml");
+
+fn render(template: &str, store: DocsStoreKind) -> String {
+    let docs_block = match store {
+        DocsStoreKind::Git => DOCS_BLOCK_GIT,
+        DocsStoreKind::Kan => DOCS_BLOCK_KAN,
+    };
+    template
+        .replace("{{aiwf_version}}", &Version::current().to_string())
+        .replace("{{aiwf_source}}", SOURCE)
+        .replace("{{docs_block}}", docs_block)
 }
 
 /// What `aiwf init` did with one file or folder.
@@ -97,11 +122,17 @@ impl Outcome {
 /// Creates or refreshes the docs repo scaffold in `docs`, creating the folder if needed, and
 /// returns what happened to each path. Safe to run again at any time.
 pub fn init_docs_repo(docs: &Path) -> anyhow::Result<Vec<(String, Outcome)>> {
+    init_docs_folder(docs, DocsStoreKind::Git)
+}
+
+/// [`init_docs_repo`] for a docs folder on `store`. For a Kan store: a Kan `docs:` block, no
+/// CODEOWNERS or CI check, and no `.gitkeep` files.
+pub fn init_docs_folder(docs: &Path, store: DocsStoreKind) -> anyhow::Result<Vec<(String, Outcome)>> {
     std::fs::create_dir_all(docs).with_context(|| format!("can't create {}", docs.display()))?;
     let mut outcomes = Vec::new();
-    for file in SCAFFOLD {
+    for file in SCAFFOLD.iter().filter(|file| file.wanted(store)) {
         let path = docs.join(file.path);
-        let wanted = file.render();
+        let wanted = render(file.template, store);
         let outcome = match std::fs::read_to_string(&path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 write_new(&path, &wanted)?;
@@ -121,8 +152,11 @@ pub fn init_docs_repo(docs: &Path) -> anyhow::Result<Vec<(String, Outcome)>> {
         let path = docs.join(folder);
         let outcome = if path.is_dir() {
             Outcome::Kept
-        } else {
+        } else if store == DocsStoreKind::Git {
             write_new(&path.join(".gitkeep"), "")?;
+            Outcome::Created
+        } else {
+            std::fs::create_dir_all(&path).with_context(|| format!("can't create {}", path.display()))?;
             Outcome::Created
         };
         outcomes.push((format!("{folder}/"), outcome));

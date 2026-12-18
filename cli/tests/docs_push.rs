@@ -34,6 +34,7 @@ fn docs_clone(root: &Path) -> (GuardPolicy, PathBuf) {
         code_repos: Vec::new(),
         docs,
         docs_base_branch: "main".into(),
+        docs_store: aiwf::schema::DocsStoreKind::Git,
         deny: Vec::new(),
     };
     (policy, remote)

@@ -14,11 +14,7 @@ project: example
 # Developers never work in these clones; they're context for the agent only.
 workspace: ~/projects/pandyt/workflow/example/workspace
 
-# This docs repo. "Approved" means merged into this branch: /spec builds only on PRDs there,
-# and /tickets only on specs there.
-docs:
-  baseBranch: main
-
+{{docs_block}}
 # Every repo the agent may read. Add one entry per repo, and leave out repos it shouldn't see.
 #   name        the folder name in the workspace; usually the repo's own name
 #   remote      the SSH clone URL, the same for everyone (personal SSH aliases go in

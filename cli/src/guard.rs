@@ -14,14 +14,19 @@
 //! configures in the workspace settings (see [`crate::settings`]) and the OS enforces.
 
 use crate::config::CONFIG_FILE;
+use crate::schema::DocsStoreKind;
 use crate::paths::{expand_home, resolve};
-use crate::settings::{DOCS_SUBCOMMANDS, POLICY_FILE, PRIVATE_HOME_PATHS, WRITABLE_IN_REPO};
+use crate::settings::{POLICY_FILE, PRIVATE_HOME_PATHS, WRITABLE_IN_REPO, auto_approved_docs_subcommands};
 use globset::{Glob, GlobMatcher};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
+
+fn is_git(store: &DocsStoreKind) -> bool {
+    *store == DocsStoreKind::Git
+}
 
 /// What the guard enforces in one workspace. Written by `aiwf sync` to `.aiwf/guard.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,8 +37,12 @@ pub struct GuardPolicy {
     pub code_repos: Vec<PathBuf>,
     /// Absolute path of the docs repo, the one repo the agent may commit in.
     pub docs: PathBuf,
-    /// The docs repo's base branch, which `aiwf docs push` refuses to push.
+    /// The docs repo's base branch, which `aiwf docs push` refuses to push. Empty for a docs
+    /// store that isn't git.
     pub docs_base_branch: String,
+    /// Where the documents live (`docs.store`). Policies written before 0.7 are git.
+    #[serde(default, skip_serializing_if = "is_git")]
+    pub docs_store: DocsStoreKind,
     /// Glob patterns from `aiwf.yaml` `deny`, e.g. `**/.env*`.
     pub deny: Vec<String>,
 }
@@ -297,7 +306,7 @@ fn approved(words: &[String], cwd: &Path, policy: &GuardPolicy) -> bool {
             }
             Some("docs") => {
                 args.len() == 3
-                    && DOCS_SUBCOMMANDS.contains(&args[1].as_str())
+                    && auto_approved_docs_subcommands(policy.docs_store).contains(&args[1].as_str())
                     && args[2] == policy.workspace.join(POLICY_FILE).display().to_string()
             }
             _ => false,
@@ -443,6 +452,8 @@ pub fn check_write_path(raw_path: &str, cwd: &Path, policy: &GuardPolicy) -> Opt
         policy.workspace.join(".gemini"),
         policy.workspace.join(".agents"),
         policy.docs.join(".git/hooks"),
+        // A remote docs store's sync state and approved snapshots: written only by `aiwf docs`.
+        policy.docs.join(crate::docs_store::META_DIR),
     ];
     for dir in &protected_dirs {
         if target.starts_with(dir) {

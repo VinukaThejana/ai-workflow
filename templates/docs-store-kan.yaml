@@ -1,0 +1,18 @@
+# The documents live on a Kan board, one card per file, and this folder is their local working
+# copy: `aiwf docs pull` writes the cards here and `aiwf docs publish` sends edits back. No git.
+# "Approved" means a reviewer applied `approvedLabel` to the card (someone other than the Kan
+# account aiwf runs as): /spec builds only on approved PRDs, and /tickets only on approved specs.
+# Each person needs a Kan API key in $AIWF_KAN_TOKEN. This file itself isn't on the board:
+# share it with the team.
+docs:
+  store: kan
+  site: https://kan.example.com   # the Kan instance; leave out when tracker.kind is kan
+  board: u53izm228xhr             # the docs board's public id, from its URL (/boards/<id>)
+  lists:                          # list names on that board, one per kind of document
+    architecture: Architecture    #   ARCHITECTURE.md and architecture/*.md
+    prds: PRDs                    #   everything under prds/
+    specs: Specs                  #   everything under specs/ but tickets
+    tickets: Tickets              #   optional: specs/*/tickets/*.md (default: the specs list)
+  approvedLabel: Approved         # the label a reviewer applies to approve a card
+  draftLabel: Draft               # optional: the label aiwf puts on every card it writes
+  # allowSelfApproval: true       # count approvals made with your own Kan account (solo projects)

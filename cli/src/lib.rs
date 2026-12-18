@@ -6,7 +6,8 @@
 //! - `aiwf validate <docs-repo>`: [`validate`]
 //! - `aiwf sync <docs-repo>`: [`sync`], [`settings`] and [`skills`]
 //! - `aiwf guard <policy>`: [`guard`], run by Claude Code as a PreToolUse hook
-//! - `aiwf docs <sync|fetch|pull|push|pr|pr-view> <policy>`: [`docs`], workspace sync and docs repo remote/PR commands
+//! - `aiwf docs <sync|fetch|pull|push|publish|pr|pr-view> <policy>`: [`docs`] (git) and
+//!   [`docs_store`] (Kan), workspace sync and the docs store's remote commands
 //! - `aiwf repo add …`: [`repo`], safely adds a repo to `aiwf.yaml` and syncs the workspace
 //! - `aiwf doctor [docs-repo]`: [`doctor`]
 //! - `aiwf citations [files]`: [`citations`], cited `repo/path:line` exist in the clones
@@ -20,6 +21,7 @@ pub mod citations;
 pub mod config;
 pub mod docs;
 pub mod docs_push;
+pub mod docs_store;
 pub mod doctor;
 pub mod drift;
 pub mod frontmatter;

@@ -20,7 +20,7 @@ Turns a business requirement or bug into an approved **PRD**, then a technical *
 ## Ownership
 
 - **The developer owns the PRD.** Whoever meets the client writes it with the agent. There's no separate business sign-off.
-- **A second developer or the tech lead approves each PR.** The author can't approve their own (branch protection plus `CODEOWNERS`; `docs/docs-repo-setup.md`).
+- **A second developer or the tech lead approves each PR.** The author can't approve their own (branch protection plus `CODEOWNERS`; `docs/docs-repo-setup.md`). With the Kan docs store, a reviewer applies the approval label to the card instead; an approval applied with aiwf's own Kan account doesn't count.
 - **The PM assigns tickets.**
 
 ## Size tiers
@@ -126,6 +126,7 @@ ai-workflow/
 │       ├── init.rs          aiwf init: the docs repo scaffold; project-owned vs managed files
 │       ├── release.rs       versions, the newest release tag, aiwf update
 │       ├── doctor.rs        aiwf doctor: setup checks for a new person
+│       ├── docs_store/      docs.store: kan: pull and publish documents as Kan cards, the approval record
 │       └── tracker/         aiwf issue (alias jira): show, list, comment, transition, create via Jira, Kan, Linear or GitHub Issues
 ├── skills/                  skill sources, compiled into aiwf
 │   ├── prd/  spec/  bug-spec/  tickets/   SKILL.md + template.md (+ review.md)
@@ -255,6 +256,10 @@ Chosen by `tracker:` in `aiwf.yaml` (`kind: jira | kan | linear | github | none`
   - each session ends with a **tracker to-do** list for the engineer;
   - tickets stay markdown files.
 - **Deferred:** pushing ticket files to the tracker (Epic, Tasks, "Blocks" links, writing `issueKey` back).
+
+## Docs store
+
+Chosen by `docs.store` in `aiwf.yaml`: `git` (the default: the docs repo, approval by a reviewed merge) or `kan` (each document a card on a Kan board, approval by a label). One trait, `DocsBackend` (list, fetch, create, update, mark_draft, comment, approval_problem), keeps pull, publish, conflict detection and the approval gate in `docs_store/mod.rs` backend-blind. The local folder stays the working copy every other command reads, so validation, hashes, citations and drift need no git; `.aiwf/kan-docs-state.json` and `.aiwf/approved/` record what Kan approved, and `aiwf validate` compares approved documents against them. See `docs/REFERENCE.md` § Docs stores.
 
 ## Build status
 

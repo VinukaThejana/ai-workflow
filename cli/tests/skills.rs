@@ -20,7 +20,7 @@ fn context(workspace: &Path) -> SkillContext<'_> {
         setup: "It needs a token.",
         notes: "- a note",
     };
-    SkillContext { project: "acme", docs: Path::new("/docs/acme"), workspace, base_branch: "main", tracker, sandboxed: true }
+    SkillContext { project: "acme", docs: Path::new("/docs/acme"), workspace, base_branch: "main", tracker, sandboxed: true, docs_store: aiwf::schema::DocsStoreKind::Git }
 }
 
 #[test]
@@ -138,7 +138,7 @@ fn a_project_without_a_tracker_gets_the_offline_reference() {
     let kan_off = config_with_tracker(KAN.replace("kind: kan", "kind: kan\n  enabled: false").as_str());
     let rendered = tracker_reference(&kan_off);
     assert!(rendered.starts_with("# Issue tracker (off for"), "{rendered}");
-    assert!(rendered.contains("by hand in Kan") && rendered.contains("**Clarification**") && rendered.contains("`u53izm228xhr`"), "{rendered}");
+    assert!(rendered.contains("by hand in Kan") && rendered.contains("**Clarification**") && rendered.contains("`BET-12`"), "{rendered}");
 }
 
 const KAN: &str = "tracker:\n  kind: kan\n  site: https://hasthiya-kan.vercel.app\n  board: u53izm228xhr\n  defaultList: Backlog\n  clarificationList: Clarification\n";
@@ -146,7 +146,7 @@ const KAN: &str = "tracker:\n  kind: kan\n  site: https://hasthiya-kan.vercel.ap
 #[test]
 fn every_tracker_renders_its_own_words_into_the_reference() {
     for (tracker, expected) in [
-        (KAN, ["# Issue tracker: Kan", "$AIWF_KAN_TOKEN", "to **Clarification**", "move it to that list", "`u53izm228xhr`"]),
+        (KAN, ["# Issue tracker: Kan", "$AIWF_KAN_TOKEN", "to **Clarification**", "move it to that list", "`BET-12`"]),
         (
             "tracker:\n  kind: linear\n  team: ENG\n  clarificationState: Needs info\n",
             ["# Issue tracker: Linear", "$AIWF_LINEAR_TOKEN", "to **Needs info**", "move it to that state", "`PROJ-123`"],
@@ -186,4 +186,27 @@ fn the_sync_step_runs_docs_sync_in_both_modes_with_org_fallback_when_sandboxed()
     assert!(rendered_sandboxed.contains("! aiwf sync \"/docs/acme\""), "{rendered_sandboxed}");
     let rendered_open = open.render(step);
     assert!(rendered_open.contains("aiwf docs sync /ws/acme/.aiwf/guard.json") && !rendered_open.contains('!'), "{rendered_open}");
+}
+
+/// With `docs.store: kan` no skill tells the agent to branch, commit or open a PR in the docs
+/// folder; they pull and publish instead. Git projects never see the Kan words.
+#[test]
+fn each_docs_store_renders_only_its_own_workflow() {
+    let ws = Path::new("/ws/acme");
+    let kan = SkillContext { docs_store: aiwf::schema::DocsStoreKind::Kan, ..context(ws) };
+    let files = || SKILLS.iter().flat_map(|skill| skill.files.iter()).chain(REFERENCE.iter());
+    let (mut kan_all, mut git_all) = (String::new(), String::new());
+    for (file, contents) in files() {
+        let rendered = kan.render(contents);
+        assert!(!rendered.contains("{{"), "{file}: unfilled placeholder in kan mode");
+        for git_only in ["aiwf docs pr ", "pr.md", "git -C \"/docs/acme\"", "git -C /docs/acme", "origin/main", "docs PR"] {
+            assert!(!rendered.contains(git_only), "{file}: kan mode still says {git_only:?}");
+        }
+        kan_all.push_str(&rendered);
+        git_all.push_str(&render(contents, ws));
+    }
+    for kan_only in ["## Kan docs board", "aiwf docs publish /ws/acme/.aiwf/guard.json", "/docs/acme/.aiwf/approved/", "Never set `status: approved` yourself"] {
+        assert!(kan_all.contains(kan_only), "kan mode lacks {kan_only:?}");
+        assert!(!git_all.contains(kan_only), "git mode says {kan_only:?}");
+    }
 }

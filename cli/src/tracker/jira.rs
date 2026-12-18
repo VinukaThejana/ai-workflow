@@ -133,6 +133,7 @@ pub fn issue_view(key: &str, issue: &Value) -> IssueView {
     let fields = &issue["fields"];
     let comments = fields["comment"]["comments"].as_array().map(Vec::as_slice).unwrap_or_default();
     IssueView {
+        id: None,
         key: key.to_owned(),
         title: text(&fields["summary"]),
         kind: fields["issuetype"]["name"].as_str().map(ToOwned::to_owned),

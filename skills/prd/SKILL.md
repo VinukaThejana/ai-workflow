@@ -75,19 +75,38 @@ Read these first and follow them throughout. They're the single source for the r
 9. **Validate.** Run `aiwf validate "{{docs}}"`.
    - *Done when* it reports 0 errors.
 
+{{#git}}
 10. **Commit, push and open/update the PR** following `documents.md` (**Git and PRs**):
     - Ensure you're on the feature branch (never `{{base_branch}}`), stage only the files this PRD change wrote, and commit.
     - **PRD first (ready for sign-off):** if Open questions allow `status: approved`, set `status: approved`, re-validate, commit, write `{{workspace}}/.aiwf/pr.md` (`draft: false`), and run `aiwf docs pr {{workspace}}/.aiwf/guard.json`.
     - **Default one-PR path (or open questions remain):** write `{{workspace}}/.aiwf/pr.md` (`draft: true`) and run `aiwf docs pr {{workspace}}/.aiwf/guard.json` so the draft is backed up and visible early.
+{{/git}}
+{{#kan}}
+10. **Publish to Kan** following `documents.md` (**Kan docs board**):
+    - Leave `status: draft`: approval is a reviewer's label in Kan, never a header you set.
+    - Run `aiwf docs publish {{workspace}}/.aiwf/guard.json` (the engineer confirms it). It creates or updates the PRD's card (and the evidence note's) as a draft, with a comment saying what changed.
+    - If Open questions would allow approval, say so: the PRD is ready for a reviewer to approve in Kan.
+{{/kan}}
 
 11. **Update the tracker** following `tracker.md`'s status rules.
 
 12. **Hand off.** Tell the engineer:
     - which files changed, and the BR ids added or changed;
+{{#git}}
     - the branch, commit and **PR link**;
+{{/git}}
+{{#kan}}
+    - the cards published (keys and paths), and whether the PRD is ready for approval in Kan;
+{{/kan}}
     - the open questions, their owners, and which BRs they block;
     - the tracker steps, per `tracker.md`.
 
     Then the next move:
+{{#git}}
     - **By default:** continue with `/spec <KEY>` on the same branch (the PR updates in place as `/spec` and `/tickets` finish).
     - **PRD first:** send the PR link for business-rule review.
+{{/git}}
+{{#kan}}
+    - **By default:** continue with `/spec <KEY>`; it reads this draft PRD, and both are approved in Kan before `/tickets`.
+    - **PRD first:** ask the client or PM to review the PRD's card and apply the approval label, then run `aiwf docs pull` before `/spec`.
+{{/kan}}

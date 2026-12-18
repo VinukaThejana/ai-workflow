@@ -67,10 +67,12 @@ Ask the person one question: are they **joining** a project that already has a d
    git clone <docs repo URL> ~/projects/pandyt/workflow/<project>/docs
    cd ~/projects/pandyt/workflow/<project>/docs
    ```
+   **Kan docs store** (the project lead says the documents are on a Kan board, and gives you its `aiwf.yaml`): there's nothing to clone. Put that file in `~/projects/pandyt/workflow/<project>/docs/aiwf.yaml` and `cd` there. **Person:** create a Kan API key (Kan's settings → API keys) and export it as `AIWF_KAN_TOKEN` in their shell profile, in their own terminal; never paste it into the chat. `aiwf sync` in step 3 pulls the documents.
 2. **Run `aiwf doctor`** there; inside a docs repo it checks the project too. Fix each `fail` and rerun:
    - "this project needs aiwf X or newer": run `aiwf update`.
    - bubblewrap or socat missing (Linux, sandbox on): **Person:** `sudo apt install bubblewrap socat` (or `dnf`/`pacman`).
    - a repo it can't reach: **Person:** ask the project lead for access, or add a rewrite (§1 step 6).
+   - "Kan docs: no Kan API key" or a missing docs list or label (Kan docs store): the token from step 1, or **Person:** ask the project lead to create the lists and labels it names on the board.
 
    Read every `warn` line to the person: they're true, and some need a decision.
    - **Done when** there are no `fail` lines.
@@ -86,7 +88,14 @@ Ask the person one question: are they **joining** a project that already has a d
    - the layers, i.e. the kinds of contract a spec defines (db, api, mobile…), and which repos each covers. Draft these from the repos' languages and roles, then confirm;
    - whether the workspace sandbox is on (`sandbox.enabled`). On Linux it needs bubblewrap and socat (**Person**, as in §2a step 2);
    - which issue tracker the project uses (`tracker.kind`: `jira`, `kan`, `linear`, `github` or `none`), and its fields: the Jira site and project key, the Kan site, board id and list names, the Linear team key and state names, or the GitHub repo and clarification label;
-   - where the docs repo will live on GitHub: the owner (an org such as `Edine-Services`, or their account) and the name (default `<project>-docs`).
+   - where the documents live (`docs.store`): a **git** docs repo on GitHub (the default: reviewed PRs approve), or a **Kan** board (no docs repo: a reviewer approves a card by applying a label). For git: the owner (an org such as `Edine-Services`, or their account) and the name (default `<project>-docs`). For Kan: the board's public id, the list names for the architecture map, PRDs, specs (and optionally tickets), and the approval and draft label names. **Person:** creates those lists and labels on the board.
+
+   **Kan docs store:** skip steps 2, 5, 6 and 7 below. Instead:
+   ```sh
+   mkdir -p ~/projects/pandyt/workflow/<project>/docs && cd $_
+   aiwf init --docs-store kan
+   ```
+   That writes `aiwf.yaml` (with a `docs: { store: kan, … }` block to fill in), an `ARCHITECTURE.md` skeleton and the folders, and no git, CI or CODEOWNERS. Fill `aiwf.yaml` as in step 2, check that `AIWF_KAN_TOKEN` is set (§2a step 1), and run `aiwf doctor` until no line fails. After step 4, run `aiwf docs publish <workspace>/.aiwf/guard.json` to put the map on the board, and ask a reviewer to approve its card. Keep `aiwf.yaml` somewhere the team can get it (it isn't on the board).
 2. **Create the docs repo.** Ask before `git init`:
    ```sh
    mkdir -p ~/projects/pandyt/workflow/<project>/docs && cd $_

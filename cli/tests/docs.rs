@@ -54,6 +54,7 @@ impl DocsFixture {
             code_repos: Vec::new(),
             docs,
             docs_base_branch: "main".into(),
+            docs_store: aiwf::schema::DocsStoreKind::Git,
             deny: Vec::new(),
         };
         Self { policy, remote, teammate }

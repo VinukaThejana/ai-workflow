@@ -364,3 +364,29 @@ fn create_repo_validates_before_calling_gh() {
     assert!(err.contains("already in aiwf.yaml"), "{err}");
     assert_eq!(std::fs::read_to_string(docs.join("aiwf.yaml")).unwrap(), before);
 }
+
+#[test]
+fn edit_aiwf_yaml_leaves_a_kan_docs_block_as_it_was() {
+    let kan = "project: acme
+workspace: /tmp/ws
+docs:
+  store: kan
+  board: d0cs00000001
+  lists:
+    architecture: Architecture
+    prds: PRDs
+    specs: Specs
+  approvedLabel: Approved
+tracker: { kind: kan, site: https://hasthiya-kan.vercel.app, board: u53izm228xhr, defaultList: Backlog, clarificationList: Clarification }
+repos:
+  - { name: acme-api, remote: \"git@github.com:acme/api.git\", baseBranch: main, language: go }
+layers:
+  - { id: api, name: API, repos: [acme-api], contract: types, surface: s }
+";
+    let edited = edit_aiwf_yaml(kan, "acme-billing", "git@github.com:acme/billing.git", "main", "go", None, &[]).unwrap();
+    let (before, after): (aiwf::schema::WorkflowConfig, aiwf::schema::WorkflowConfig) =
+        (serde_norway::from_str(kan).unwrap(), serde_norway::from_str(&edited).unwrap());
+    assert_eq!(after.docs, before.docs);
+    assert_eq!(after.repos.len(), 2);
+    assert!(edited.starts_with(kan.split("repos:").next().unwrap()), "{edited}");
+}

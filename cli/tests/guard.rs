@@ -9,6 +9,7 @@ fn policy() -> GuardPolicy {
         code_repos: vec![PathBuf::from(format!("{WS}/acme-api")), PathBuf::from(format!("{WS}/acme-entities"))],
         docs: PathBuf::from("/docs"),
         docs_base_branch: "main".into(),
+        docs_store: aiwf::schema::DocsStoreKind::Git,
         deny: vec!["**/.env*".into(), "**/*.dump".into(), "**/*.sql".into()],
     }
 }
@@ -297,4 +298,23 @@ fn guard_speaks_claude_gemini_cli_and_antigravity_hook_protocols() {
         ws,
     );
     assert!(agy_block_private.stdout.as_deref().unwrap_or_default().contains("\"decision\":\"deny\""));
+}
+
+#[test]
+fn kan_docs_pull_runs_unprompted_publish_asks_and_the_approval_records_are_write_locked() {
+    let kan = GuardPolicy { docs_base_branch: String::new(), docs_store: aiwf::schema::DocsStoreKind::Kan, ..policy() };
+    let verdict = |command: &str| judge(command, Path::new(WS), &kan);
+    for command in ["aiwf docs sync /ws/acme/.aiwf/guard.json", "aiwf docs pull /ws/acme/.aiwf/guard.json", "aiwf docs fetch /ws/acme/.aiwf/guard.json"] {
+        assert_eq!(verdict(command), Verdict::Approve, "{command}");
+    }
+    for command in ["aiwf docs publish /ws/acme/.aiwf/guard.json", "aiwf docs push /ws/acme/.aiwf/guard.json --force", "aiwf docs pr /ws/acme/.aiwf/guard.json"] {
+        assert_eq!(verdict(command), Verdict::Defer, "{command}");
+    }
+    // Rewriting what approval is checked against would approve the agent's own text. The shell
+    // is held by the sandbox's denyWrite; the file tools by the guard.
+    let ws = Path::new(WS);
+    for path in ["/docs/.aiwf/kan-docs-state.json", "/docs/.aiwf/approved/prds/boost/prd.md"] {
+        assert!(aiwf::guard::check_write_path(path, ws, &kan).is_some_and(|reason| reason.contains("write-locked")), "{path}");
+    }
+    assert_eq!(aiwf::guard::check_write_path("/docs/prds/boost/prd.md", ws, &kan), None);
 }

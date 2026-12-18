@@ -7,8 +7,14 @@ PRDs, specs, bug specs and tickets all follow these rules. `aiwf validate "{{doc
 | Tier | When (all must hold) | Path |
 |---|---|---|
 | **0** | One repo. No change to any contract: API shape, schema, events, money computation, access rules. About a day of work or less | **No specs artefact.** The developer works from the ticket and opens a code PR. Stop and tell the engineer so |
+{{#git}}
 | **Lite** | At most two repos and two tickets. No new table. No change to how money is computed | One PR holding the PRD amendment, the spec (`size: lite`) and its tickets. The QA ticket is optional *(validated)* |
 | **Full** | Anything else | One PR by default, holding the PRD amendment, the spec and its tickets. Use **PRD first** when the client or PM must sign off the business rules before the spec is written: the PRD amendment then gets its own PR first |
+{{/git}}
+{{#kan}}
+| **Lite** | At most two repos and two tickets. No new table. No change to how money is computed | The PRD amendment, the spec (`size: lite`) and its tickets, each a card on the Kan docs board. The QA ticket is optional *(validated)* |
+| **Full** | Anything else | The PRD amendment, the spec and its tickets, each a card on the Kan docs board. Reviewers approve the PRD and the spec in Kan before `/tickets` runs |
+{{/kan}}
 
 When unsure between lite and full, choose full. A bug is lite unless its fix changes a contract.
 
@@ -16,24 +22,43 @@ When unsure between lite and full, choose full. A bug is lite unless its fix cha
 
 **PRD → spec → tickets.** Each document builds only on the approved document before it.
 
+{{#git}}
 - **Approved** means `status: approved` *(validated)*, merged into the docs repo's base branch (`{{base_branch}}`) through a reviewed PR. In one PR, the PRD amendment, the spec and the tickets are approved together.
 - **Set `status: approved` only when these hold:**
   - **a spec:** Open questions is empty;
   - **a PRD:** every remaining open question names the requirements it blocks.
+{{/git}}
+{{#kan}}
+- **Approved** means a reviewer applied the approval label to the document's card in Kan, and `aiwf docs pull` recorded that exact text *(validated)*. A reviewer is someone other than the engineer whose Kan account aiwf uses (unless the project allows self-approval). `aiwf docs pull` sets `status: approved` in the file; nothing else does.
+- **Never set `status: approved` yourself.** A document marked approved whose text Kan hasn't approved fails `aiwf validate` *(validated)*. Tell the engineer a document is ready for approval only when these hold:
+  - **a spec:** Open questions is empty;
+  - **a PRD:** every remaining open question names the requirements it blocks.
+- **Editing an approved document** is allowed (that's how amendments work): leave its `status:` alone. `aiwf docs publish` sends it back as a draft and withdraws its approval, and validation reports it until a reviewer approves the new text.
+{{/kan}}
 - **An approved spec needs its PRD approved too** *(validated)*.
 - **A spec without any PRD** records `prdOverride: <reason>`. Reviewers see it as a warning *(validated)*.
 - **Tickets need their spec approved** *(validated)*. There's no exception.
 
 ## Changing an approved spec
 
+{{#git}}
 Once a spec is merged, it changes only through a PR of its own:
 - **A technical change found while building** (a contract, scenario or rollout detail): `/amend <KEY>`. It records a Decision and carries the change into the tickets.
 - **A business rule change:** `/prd` amends the BR first, then `/amend` follows it into the spec.
 
 Code that departs from its spec's contract waits for the amendment: the code PR links the amendment PR, which merges first or together with it.
+{{/git}}
+{{#kan}}
+Once a spec is approved, it changes only through a recorded amendment, approved again in Kan:
+- **A technical change found while building** (a contract, scenario or rollout detail): `/amend <KEY>`. It records a Decision and carries the change into the tickets.
+- **A business rule change:** `/prd` amends the BR first, then `/amend` follows it into the spec.
+
+Code that departs from its spec's contract waits for the amendment: the code PR links the spec's card, and merges only once the amended spec is approved again.
+{{/kan}}
 
 ## Before you start: preflight
 
+{{#git}}
 The engineer should stay focused on product and technical decisions — **you own the docs repo's git and PR plumbing.** Never ask the engineer to pull `{{base_branch}}`, switch branches, merge `{{base_branch}}`, run `! aiwf sync`, or open a docs PR manually unless an org-level sandbox policy blocks the command.
 
 1. **Sync workspace and fetch docs:** run `/workspace-sync` at the start of every session (which runs `aiwf docs sync {{workspace}}/.aiwf/guard.json` — refreshing every code clone AND fetching the docs repo's remote branches, fast-forwarding local `{{base_branch}}`, and printing the docs repo's status). If you already synced earlier in this session and only need fresh docs state, run `aiwf docs fetch {{workspace}}/.aiwf/guard.json`.
@@ -47,6 +72,14 @@ The engineer should stay focused on product and technical decisions — **you ow
      - Stay on that change's branch if already there; otherwise stash any unrelated WIP and switch to it (`git -C "{{docs}}" switch <branch>` — works for both local branches and remote `origin/<branch>`).
      - If the branch is behind `origin/<branch>` (e.g., a teammate pushed or clicked "Apply suggestion" on GitHub), run `aiwf docs pull {{workspace}}/.aiwf/guard.json`. If diverged, merge `origin/<branch>` locally.
      - If the branch is behind `origin/{{base_branch}}`, catch up by merging `origin/{{base_branch}}`: `git -C "{{docs}}" merge --no-edit origin/{{base_branch}}` (see **Merging and conflicts** below).
+{{/git}}
+{{#kan}}
+The engineer should stay focused on product and technical decisions — **you own syncing the documents with the Kan docs board.** `{{docs}}` isn't a git repo: there are no branches, commits or PRs. Every document is a card on the board, and `{{docs}}` is the shared local working copy.
+
+1. **Sync the workspace and pull the docs:** run `/workspace-sync` at the start of every session (which runs `aiwf docs sync {{workspace}}/.aiwf/guard.json` — refreshing every code clone AND pulling every document card from Kan into `{{docs}}`, recording which are approved). If you already synced earlier in this session and only need fresh documents, run `aiwf docs pull {{workspace}}/.aiwf/guard.json`.
+2. **Read the pull report** (see **Kan docs board** below): resolve every `conflict` before writing, and tell the engineer about any `skipped` or `refused` line.
+3. **Check for unpublished work:** `kept` lines, and `to publish` lines from `aiwf docs fetch {{workspace}}/.aiwf/guard.json`, are local edits not yet on the board. If they belong to *another* task, tell the engineer before you publish anything: a publish sends every edited document.
+{{/kan}}
 
 ## ARCHITECTURE.md sections the skills rely on
 
@@ -126,6 +159,7 @@ When `/prd` or `/bug-spec` starts in a session that already ran `/ask`, that con
 - **`prd: { area, brs: { BR-n: <hash> } }`** pins the exact text of each requirement the spec answers for. Print it with `aiwf hash --docs "{{docs}}" prd <area> BR-n …`. If a pinned requirement is edited later, validation warns on the spec *(validated)*.
 - **`specHash:`** in a ticket pins its spec. Print it with `aiwf hash --docs "{{docs}}" spec <KEY>`. If the spec changes later, validation warns that the tickets are stale *(validated)*.
 
+{{#git}}
 ## Git and PRs (docs repo)
 
 In the code repos, git is strictly read-only (`log`, `show`, `diff`, `grep`, `status`). To read a branch other than the base, follow `branches.md`.
@@ -178,3 +212,33 @@ After committing and running `aiwf docs pr {{workspace}}/.aiwf/guard.json` (or `
 - the branch, commit(s) and **PR URL** (or note if `gh` wasn't logged in and give the push URL);
 - whether `status: approved` is set (only when the rules above hold) and whether the PR is a draft or ready for review;
 - the natural next step (e.g. continue with `/spec <KEY>` or `/tickets <KEY>`, or send the PR for review by someone other than the author).
+{{/git}}
+{{#kan}}
+## Kan docs board
+
+In the code repos, git is strictly read-only (`log`, `show`, `diff`, `grep`, `status`). To read a branch other than the base, follow `branches.md`.
+
+`{{docs}}` isn't a git repo: never run git in it. Each document is a card on the Kan docs board (its file path is a hidden marker at the end of the card), and these commands move them, each run **alone, with nothing chained to it**:
+
+- **Pull** (runs without asking): `aiwf docs pull {{workspace}}/.aiwf/guard.json` writes every card into `{{docs}}` and records which are approved. It never overwrites a local edit. Each line of its report says what happened to one file:
+  - `created` / `updated` / `unchanged`: the file now matches its card.
+  - `kept`: edited here and not published yet; the card didn't change.
+  - `conflict`: edited here *and* in Kan since the last sync. The card's text is saved to `{{docs}}/.aiwf/remote/<path>`: merge its changes into the file, keeping both sides; if they contradict each other on a business rule or contract, show both and ask the engineer which wins. Then publish.
+  - `gone`: its card was deleted or archived in Kan; the file is kept, and publishing recreates the card. Ask the engineer whether it should go.
+  - `skipped` / `refused` / `failed`: tell the engineer the line as printed.
+- **Status** (runs without asking): `aiwf docs fetch {{workspace}}/.aiwf/guard.json` shows what a pull would change and which files would publish, changing nothing.
+- **Publish** (the engineer confirms each one): once documents pass `aiwf validate "{{docs}}"` (an approved document you edited is reported until it's approved again; that's expected), run `aiwf docs publish {{workspace}}/.aiwf/guard.json`. It validates again, then creates or updates the card of every new or edited file as a **draft**, withdraws the approval of any approved document whose text changed (setting it back to `status: draft`), and comments on each card what changed. It never approves anything.
+  - If it reports a `conflict` (someone edited the card in Kan since your last pull), run `aiwf docs pull …`, merge, and publish again. Add `--force` (`aiwf docs publish {{workspace}}/.aiwf/guard.json --force`) only when the engineer explicitly says to overwrite their edits.
+- **Approval** happens in Kan: a reviewer (not the engineer whose Kan account aiwf uses, unless the project allows it) applies the approval label to the card. After that, `aiwf docs pull …` marks the document approved. Never apply or remove labels yourself.
+- **The approved text** of every approved document is in `{{docs}}/.aiwf/approved/<path>`. Read it to see what was approved, e.g. before an amendment.
+- **Review comments** are on the cards. The card ids are in `{{docs}}/.aiwf/kan-docs-state.json`; when the project's tracker is Kan too, `aiwf issue show <card id>` prints a card with its comments. Otherwise ask the engineer to paste them.
+- **Still off-limits:** writing in `{{docs}}/.aiwf/` (write-locked: it's what approval is checked against), `--force` without the engineer's say-so, editing `aiwf.yaml` directly, and deleting documents (archive their cards in Kan instead).
+- **Adding or creating a repo:** if an investigation hits a repo that isn't in `aiwf.yaml` yet (first check `{{workspace}}/.aiwf/state.json` to make sure it wasn't just `skipped` during sync — if it's skipped, explain the exact skip reason and fix instead), briefly tell the engineer the exact repo, visibility (always `private` by default for new repos), branch and layer(s) you're proposing, then run `aiwf repo add --docs {{docs}} <remote-or-owner/repo> --language <lang> [--role <role>] [--branch <branch>] [--layer <layer-id>]` or `aiwf repo create --docs {{docs}} <owner/repo> --language <lang> [--role <role>] [--branch <branch>] [--layer <layer-id>] [--description "..."]`, each standalone with nothing chained. The guard never auto-approves either command, so the agent always asks the engineer to confirm before it creates/edits `repos:`/`layers:` and syncs the clone. If an org sandbox policy blocks it, give the engineer the exact `aiwf repo add …` or `aiwf repo create …` command to run outside the sandbox. `aiwf.yaml` isn't on the Kan board: remind the engineer to share the updated file with the team.
+
+## Next moves after any session
+
+After running `aiwf docs publish {{workspace}}/.aiwf/guard.json`, tell the engineer:
+- which cards were created or updated (their keys, e.g. `BET-12`, and file paths), and any `conflict` or `refused` line;
+- which documents now wait for approval in Kan, and who should approve them (someone other than the author), or that they're still drafts because open questions remain;
+- the natural next step (e.g. continue with `/spec <KEY>` once the PRD is approved, or `/tickets <KEY>` once the spec is approved and pulled).
+{{/kan}}

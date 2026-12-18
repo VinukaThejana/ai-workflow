@@ -43,9 +43,17 @@ Answer only from these: the code in the workspace clones (any branch), their git
    - *Done when* every sentence of the answer is either cited, marked inferred, or marked not found.
 
 5. **Correct the map.** If the answer contradicts `ARCHITECTURE.md` or an `architecture/` file, or fills a gap the next investigation would hit, show the exact edit (the section, the old text and the new, with citations) and ask before writing it. A changed hard rule needs the engineer's explicit approval. If approved:
+{{#git}}
    - Run `aiwf docs fetch {{workspace}}/.aiwf/guard.json`. Stash any unrelated uncommitted WIP (`git -C "{{docs}}" stash push -u -m "wip: <current-branch>"`) if needed, and create a fresh branch `docs/architecture-<short-slug>` from `origin/{{base_branch}}` (`git -C "{{docs}}" switch -c docs/architecture-<short-slug> --no-track origin/{{base_branch}}`) — never leave map edits uncommitted on `{{base_branch}}` or mixed into another feature's branch.
    - Apply the edit, run `aiwf citations --docs "{{docs}}" "{{docs}}/ARCHITECTURE.md"` (plus any `architecture/` file you edited) and `aiwf validate "{{docs}}"`, and fix every error.
    - Commit the map edit, write `{{workspace}}/.aiwf/pr.md` (`title: "Docs: <what was corrected>"`, `draft: false`), run `aiwf docs pr {{workspace}}/.aiwf/guard.json`, and share the PR link.
    - *Done when* the map PR is opened, or the engineer declined, or nothing in it was wrong or missing.
+{{/git}}
+{{#kan}}
+   - Run `aiwf docs pull {{workspace}}/.aiwf/guard.json` first, so the edit starts from the board's current text.
+   - Apply the edit, run `aiwf citations --docs "{{docs}}" "{{docs}}/ARCHITECTURE.md"` (plus any `architecture/` file you edited) and `aiwf validate "{{docs}}"`, and fix every error.
+   - Run `aiwf docs publish {{workspace}}/.aiwf/guard.json` (the engineer confirms it) and share the card's key.
+   - *Done when* the map edit is published, or the engineer declined, or nothing in it was wrong or missing.
+{{/kan}}
 
 Follow-up questions repeat steps 2–5; skip the sync.

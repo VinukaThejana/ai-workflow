@@ -1,6 +1,7 @@
 //! A Kan board, through Kan's REST API v1 (`<site>/api/v1`, OpenAPI at `/api/v1/openapi.json`).
-//! Auth is `Authorization: Bearer $AIWF_KAN_TOKEN`. A card's list is its status, and keys are
-//! card public ids.
+//! Auth is `Authorization: Bearer $AIWF_KAN_TOKEN`. A card's list is its status. A card's key is
+//! its workspace's `cardPrefix` plus its `cardNumber` (`BET-12`) when Kan has both, else its
+//! public id (`u53izm228xhr`); commands take either, and resolve `BET-12` on the board.
 
 use super::http::Http;
 use super::{IssueComment, IssueSummary, IssueTracker, IssueView, KeyStyle, NewIssue, TrackerBackend, date_of, host_of, https_base, pick_by_name};
@@ -35,7 +36,7 @@ impl TrackerBackend for Kan {
         "It needs a Kan API key in `$AIWF_KAN_TOKEN`."
     }
     fn notes(&self) -> &'static str {
-        "- A card's key is its public id, the last part of its URL (`…/cards/<id>`); `list` prints them.\n\
+        "- A card's key is its workspace prefix and number, like `BET-12`; its public id (the last part of its URL, `…/cards/<id>`) works too. `list` prints the keys.\n\
          - A card's status is the list it's in: `transition` moves it to the list with that name on the board.\n\
          - `create` puts the card in the board's default list unless `--status <list>` names another; `--label` must name a label the board already has."
     }
@@ -51,11 +52,14 @@ pub struct KanClient {
     config: Kan,
 }
 
-/// A board's lists and labels, as `(name, public id)`.
+/// A board's lists and labels, as `(name, public id)`, its workspace's card prefix, and its
+/// cards' numbers, as `(cardNumber, public id)`.
 struct Board {
     name: String,
     lists: Vec<(String, String)>,
     labels: Vec<(String, String)>,
+    prefix: Option<String>,
+    numbers: Vec<(u64, String)>,
 }
 
 impl KanClient {
@@ -66,7 +70,44 @@ impl KanClient {
 
     fn board(&self) -> Result<Board> {
         let board = self.http.get(&format!("/boards/{}", self.config.board), &[])?;
-        Ok(Board { name: text(&board["name"]), lists: named_ids(&board["lists"]), labels: named_ids(&board["labels"]) })
+        let numbers = board["lists"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .flat_map(|list| list["cards"].as_array().map(Vec::as_slice).unwrap_or_default())
+            .filter_map(|card| Some((card["cardNumber"].as_u64()?, card["publicId"].as_str()?.to_owned())))
+            .collect();
+        Ok(Board {
+            name: text(&board["name"]),
+            lists: named_ids(&board["lists"]),
+            labels: named_ids(&board["labels"]),
+            prefix: card_prefix(&board["workspace"]),
+            numbers,
+        })
+    }
+
+    /// The public id `key` names: a public id as is, or `BET-12` (any case) looked up among the
+    /// board's cards by its workspace prefix and card number. Only ids reach a URL.
+    pub fn resolve(&self, key: &str) -> Result<String> {
+        let Some((prefix, number)) = numbered_key(key) else {
+            if KeyStyle::KanCard.is_issue_key(key) {
+                return Ok(key.to_owned());
+            }
+            bail!("'{key}' isn't a Kan key: expected {}", KeyStyle::KanCard.describe());
+        };
+        let board = self.board()?;
+        match &board.prefix {
+            Some(own) if own.eq_ignore_ascii_case(prefix) => {}
+            Some(own) => bail!("'{key}' isn't on board '{}': its cards are numbered {own}-n", board.name),
+            None => bail!("Kan didn't say board '{}''s card prefix, so '{key}' can't be looked up; use the card's public id", board.name),
+        }
+        board
+            .numbers
+            .iter()
+            .find(|(n, _)| *n == number)
+            .map(|(_, id)| id.clone())
+            .ok_or_else(|| anyhow!("no card {key} on board '{}'", board.name))
     }
 }
 
@@ -81,14 +122,17 @@ impl IssueTracker for KanClient {
     }
 
     fn show(&self, key: &str) -> Result<IssueView> {
-        let card = self.http.get(&format!("/cards/{key}"), &[])?;
-        let activities = self.http.get(&format!("/cards/{key}/activities"), &[("limit", "100"), ("order", "newest")])?;
+        let id = self.resolve(key)?;
+        let card = self.http.get(&format!("/cards/{id}"), &[])?;
+        let activities = self.http.get(&format!("/cards/{id}/activities"), &[("limit", "100"), ("order", "newest")])?;
         Ok(card_view(&card, &activities))
     }
 
     fn list(&self, status: Option<&str>) -> Result<Vec<IssueSummary>> {
+        // The board names the workspace's card prefix, which the card list leaves out.
+        let board = self.board()?;
         let list_id = match status {
-            Some(name) => Some(pick_by_name(&self.board()?.lists, name, "list on the board")?.clone()),
+            Some(name) => Some(pick_by_name(&board.lists, name, "list on the board")?.clone()),
             None => None,
         };
         let mut query = vec![("limit", "500")];
@@ -96,20 +140,22 @@ impl IssueTracker for KanClient {
             query.push(("listPublicIds", id));
         }
         let cards = self.http.get(&format!("/boards/{}/cards", self.config.board), &query)?;
-        Ok(card_summaries(&cards))
+        Ok(card_summaries(&cards, board.prefix.as_deref()))
     }
 
     fn comment(&self, key: &str, markdown: &str) -> Result<()> {
-        self.http.send("POST", &format!("/cards/{key}/comments"), Some(&json!({ "comment": markdown })))?;
+        let id = self.resolve(key)?;
+        self.http.send("POST", &format!("/cards/{id}/comments"), Some(&json!({ "comment": markdown })))?;
         Ok(())
     }
 
     fn transition(&self, key: &str, status: &str) -> Result<()> {
+        let id = self.resolve(key)?;
         // A card carries its board's lists, so its own board decides, wherever it lives.
-        let card = self.http.get(&format!("/cards/{key}"), &[])?;
+        let card = self.http.get(&format!("/cards/{id}"), &[])?;
         let lists = named_ids(&card["list"]["board"]["lists"]);
         let list = pick_by_name(&lists, status, "list on the card's board")?;
-        self.http.send("PATCH", &format!("/cards/{key}"), Some(&json!({ "listPublicId": list })))?;
+        self.http.send("PATCH", &format!("/cards/{id}"), Some(&json!({ "listPublicId": list })))?;
         Ok(())
     }
 
@@ -126,7 +172,31 @@ impl IssueTracker for KanClient {
             .collect::<Result<Vec<String>>>()?;
         let body = new_card_body(issue, list, &labels);
         let created = self.http.send("POST", "/cards", Some(&body))?;
-        created["publicId"].as_str().map(ToOwned::to_owned).context("Kan didn't return the new card's public id")
+        created["publicId"].as_str().context("Kan didn't return the new card's public id")?;
+        let prefix = card_prefix(&created["list"]["board"]["workspace"]).or(board.prefix);
+        Ok(card_key(&created, prefix.as_deref()))
+    }
+}
+
+/// `(prefix, number)` of a `<PREFIX>-<NUMBER>` key in any case, e.g. `bet-12` → `("bet", 12)`.
+fn numbered_key(key: &str) -> Option<(&str, u64)> {
+    if !KeyStyle::KanCard.is_issue_key(key) {
+        return None;
+    }
+    let (prefix, number) = key.rsplit_once('-')?;
+    Some((prefix, number.parse().ok()?))
+}
+
+/// A workspace's `cardPrefix`, if Kan sent a non-empty one.
+pub(crate) fn card_prefix(workspace: &Value) -> Option<String> {
+    workspace["cardPrefix"].as_str().filter(|prefix| !prefix.is_empty()).map(str::to_uppercase)
+}
+
+/// A card's key: `<prefix>-<cardNumber>` when both are known, else its public id.
+pub fn card_key(card: &Value, prefix: Option<&str>) -> String {
+    match (prefix, card["cardNumber"].as_u64()) {
+        (Some(prefix), Some(number)) => format!("{prefix}-{number}"),
+        _ => text(&card["publicId"]),
     }
 }
 
@@ -160,8 +230,11 @@ pub fn card_view(card: &Value, activities: &Value) -> IssueView {
         })
         .collect();
     comments.reverse();
+    let key = card_key(card, card_prefix(&card["list"]["board"]["workspace"]).as_deref());
+    let id = text(&card["publicId"]);
     IssueView {
-        key: text(&card["publicId"]),
+        id: (key != id).then_some(id),
+        key,
         title: text(&card["title"]),
         kind: None,
         status: text(&card["list"]["name"]),
@@ -172,15 +245,16 @@ pub fn card_view(card: &Value, activities: &Value) -> IssueView {
     }
 }
 
-/// The cards from `GET /boards/{id}/cards`.
-pub fn card_summaries(cards: &Value) -> Vec<IssueSummary> {
+/// The cards from `GET /boards/{id}/cards`, keyed `<prefix>-<cardNumber>` when the board's
+/// workspace `prefix` is known.
+pub fn card_summaries(cards: &Value, prefix: Option<&str>) -> Vec<IssueSummary> {
     cards["results"]
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_default()
         .iter()
         .map(|card| IssueSummary {
-            key: text(&card["publicId"]),
+            key: card_key(card, prefix),
             title: text(&card["title"]),
             status: text(&card["list"]["name"]),
             labels: names(&card["labels"]),
@@ -188,7 +262,7 @@ pub fn card_summaries(cards: &Value) -> Vec<IssueSummary> {
         .collect()
 }
 
-fn text(value: &Value) -> String {
+pub(crate) fn text(value: &Value) -> String {
     value.as_str().unwrap_or_default().to_owned()
 }
 
@@ -197,7 +271,7 @@ fn names(items: &Value) -> Vec<String> {
 }
 
 /// `[{ name, publicId }…]` as `(name, public id)` pairs.
-fn named_ids(items: &Value) -> Vec<(String, String)> {
+pub(crate) fn named_ids(items: &Value) -> Vec<(String, String)> {
     items
         .as_array()
         .map(Vec::as_slice)

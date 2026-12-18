@@ -65,17 +65,36 @@ Read these first and follow them throughout:
    - Then run the **fresh review** as `fresh-review.md` says, with `review.md` from this skill folder.
    - *Done when* a review is clean, or the three-round cap is reached.
 
+{{#git}}
 9. **Validate, commit, push and update the PR.**
    - Run `aiwf validate "{{docs}}"`, reaching 0 errors.
    - When Open questions is empty and the engineer agrees, set `status: approved` on the bug spec (and on the PRD amendment, if one was added) and re-validate.
    - Commit on the bug branch (created during preflight from fresh `origin/{{base_branch}}`), write `{{workspace}}/.aiwf/pr.md` (`draft: true` until `/tickets` finishes), and run `aiwf docs pr {{workspace}}/.aiwf/guard.json`.
    - Update the tracker following `tracker.md`'s status rules.
+{{/git}}
+{{#kan}}
+9. **Validate and publish to Kan** following `documents.md` (**Kan docs board**).
+   - Run `aiwf validate "{{docs}}"`, reaching 0 errors. Leave `status: draft`: reviewers approve in Kan.
+   - Run `aiwf docs publish {{workspace}}/.aiwf/guard.json` (the engineer confirms it). It creates or updates the bug spec's card (and any PRD amendment's and evidence note's) as drafts.
+   - When Open questions is empty and the engineer agrees, say the bug spec is ready for a reviewer to approve in Kan.
+   - Update the tracker following `tracker.md`'s status rules.
+{{/kan}}
 
 10. **Hand off.** Tell the engineer:
     - the root cause, in one sentence with its location;
+{{#git}}
     - which files changed, plus the branch, commit and **PR link**;
+{{/git}}
+{{#kan}}
+    - which files changed, and the cards published (keys and paths);
+{{/kan}}
     - any PRD amendment;
     - the open questions;
     - the tracker steps.
 
+{{#git}}
     Then the next move: run `/tickets <KEY>` on the same branch (the PR updates in place and becomes ready for review once tickets pass validation).
+{{/git}}
+{{#kan}}
+    Then the next move: once a reviewer approves the bug spec in Kan, run `aiwf docs pull {{workspace}}/.aiwf/guard.json`, then `/tickets <KEY>`.
+{{/kan}}
