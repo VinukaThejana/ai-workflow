@@ -2,6 +2,21 @@
 
 Each release is a `vX.Y.Z` tag. `aiwf update` installs the newest one; then run `aiwf sync` in each docs repo, so its workspace gets the new skills. A **Breaking** entry says exactly what to change in a docs repo; raise its `aiwf:` line in the same PR.
 
+## 0.8.0 (2026-12-19)
+
+Added:
+- **Five new docs stores** alongside `git` and `kan`: `docs.store` in `aiwf.yaml` now supports `git` (default), `local`, `kan`, `jira`, `confluence`, `linear` and `github`. Any docs store pairs freely with any issue tracker (`jira`, `kan`, `linear`, `github`, `none`), e.g. Kan docs + Jira tickets, both on Jira, Confluence docs + Jira tickets, both on Linear, all GitHub, or all local. Projects using a new store should raise their `aiwf:` line to `"0.8.0"`.
+  - **`local`**: plain local folder with no git repo, CI, CODEOWNERS or remote sync; approval is in-tree (`status: approved`).
+  - **`jira`**: documents as Jira Cloud issues (`scopeLabel`, default `aiwf-doc`, keeps docs separate from sprint tickets; `site` and `project` inherit from the Jira tracker when set). Raw markdown is wrapped losslessly in an ADF `codeBlock`; self-approval is blocked via the issue changelog unless `allowSelfApproval: true`.
+  - **`confluence`**: documents as Confluence Cloud pages in `space` (optional `parentPageId`; `site`, email and token inherit from Jira when set). Uses `confluence.email` / `jira.email` and `$AIWF_CONFLUENCE_TOKEN` / `$AIWF_JIRA_TOKEN`.
+  - **`linear`**: documents as Linear issues (`scopeLabel`, default `aiwf-doc`; `team` inherits from the Linear tracker; tickets become sub-issues of their spec; self-approval checked via issue history).
+  - **`github`**: documents as GitHub Issues (`scopeLabel`, default `aiwf-doc`; `repo` inherits from the GitHub tracker; self-approval checked via issue events).
+- `aiwf init --docs-store <git|local|kan|jira|confluence|linear|github>` scaffolds `aiwf.yaml` and folders for any store.
+- Skills, workspace instructions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), `aiwf doctor`, `aiwf sync`, `aiwf docs`, the workspace sandbox (`allowedDomains` includes both active tracker and active docs store hosts) and `aiwf guard` all generalize across every store.
+- **Agent-driven mix-and-match setup docs:** updated `INSTALL.md`, `README.md`, `docs/REFERENCE.md` and `docs/DESIGN.md` with a full docs-store × issue-tracker combination matrix, per-platform credential table, and natural-language setup instructions so an agent can configure any combination on request.
+
+Compatibility: existing `git` and `kan` docs projects need no change, and their skills render identically. Run `aiwf sync` after updating.
+
 ## 0.7.0 (2026-12-19)
 
 Added:

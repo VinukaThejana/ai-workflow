@@ -126,7 +126,7 @@ ai-workflow/
 │       ├── init.rs          aiwf init: the docs repo scaffold; project-owned vs managed files
 │       ├── release.rs       versions, the newest release tag, aiwf update
 │       ├── doctor.rs        aiwf doctor: setup checks for a new person
-│       ├── docs_store/      docs.store: kan: pull and publish documents as Kan cards, the approval record
+│       ├── docs_store/      pluggable docs stores (git, local, kan, jira, confluence, linear, github): pull/publish and approval records
 │       └── tracker/         aiwf issue (alias jira): show, list, comment, transition, create via Jira, Kan, Linear or GitHub Issues
 ├── skills/                  skill sources, compiled into aiwf
 │   ├── prd/  spec/  bug-spec/  tickets/   SKILL.md + template.md (+ review.md)
@@ -259,7 +259,7 @@ Chosen by `tracker:` in `aiwf.yaml` (`kind: jira | kan | linear | github | none`
 
 ## Docs store
 
-Chosen by `docs.store` in `aiwf.yaml`: `git` (the default: the docs repo, approval by a reviewed merge) or `kan` (each document a card on a Kan board, approval by a label). One trait, `DocsBackend` (list, fetch, create, update, mark_draft, comment, approval_problem), keeps pull, publish, conflict detection and the approval gate in `docs_store/mod.rs` backend-blind. The local folder stays the working copy every other command reads, so validation, hashes, citations and drift need no git; `.aiwf/kan-docs-state.json` and `.aiwf/approved/` record what Kan approved, and `aiwf validate` compares approved documents against them. See `docs/REFERENCE.md` § Docs stores.
+Chosen by `docs.store` in `aiwf.yaml`: `git` (the default: the docs repo, approval by a reviewed merge), `local` (plain local folder, no git or remote sync, in-tree approval), or a remote store — `kan`, `jira`, `confluence`, `linear` or `github` (each document a card, issue or page, approval by a reviewer label). One trait, `DocsBackend` (list, fetch, create, update, mark_draft, comment, approval_problem, doctor), keeps pull, publish, conflict detection and the approval gate in `docs_store/mod.rs` backend-blind. The local folder stays the working copy every other command reads, so validation, hashes, citations and drift need no git; `.aiwf/<store>-docs-state.json` and `.aiwf/approved/` record what the remote store approved, and `aiwf validate` compares approved documents against them. Any docs store pairs freely with any issue tracker. See `docs/REFERENCE.md` § Docs stores.
 
 ## Build status
 

@@ -7,8 +7,8 @@ How aiwf works inside: every command, what `aiwf validate` enforces, how sync an
 `DOCS_REPO` is the project's **docs repo**: the folder with `aiwf.yaml`, `ARCHITECTURE.md`, `prds/` and `specs/` (for Ting, `~/projects/pandyt/workflow/ting/docs`). Every command defaults it to the current folder, so from inside the docs repo you can leave it out; `aiwf doctor` checks the project only when run inside a docs repo or given one. `aiwf <command> --help` shows examples for each.
 
 ```sh
-aiwf init [DOCS_REPO]                    # set up a docs repo; run again to add what's missing and refresh the CI check
-aiwf init --docs-store kan [DOCS_REPO]   # set up a docs folder whose documents live on a Kan board (no git, CI or CODEOWNERS)
+aiwf init [DOCS_REPO]                    # set up a git docs repo; run again to add what's missing and refresh the CI check
+aiwf init --docs-store <STORE> [DOCS_REPO]  # set up a non-git docs store: local, kan, jira, confluence, linear or github
 aiwf init --user                         # write the personal config template (~/.config/aiwf/config.yaml)
 aiwf doctor [DOCS_REPO]                  # this machine's setup; inside or given a docs repo, also its repo access and workspace
 aiwf update                              # install the newest release, then run `aiwf sync`
@@ -19,7 +19,7 @@ aiwf hash spec <SPEC>                     # a spec's body hash, for its tickets'
 aiwf citations [files…]                   # every cited `repo/path[:line]` exists in the clones; warns when a mapped file changed
 aiwf drift <SPEC>                         # how far the repos a spec pins have moved; which cited files changed
 aiwf guard <policy>                       # Pre-tool hook for Claude Code, Gemini CLI and Antigravity, written into the workspace by sync
-aiwf docs <subcommand> <policy>           # git store: sync, fetch, pull, push, pr, pr-view; Kan store: sync, fetch, pull, publish (outside the sandbox)
+aiwf docs <subcommand> <policy>           # git: sync/fetch/pull/push/pr/pr-view; remote stores: sync/fetch/pull/publish; local: sync
 aiwf repo add [--docs DOCS_REPO] <remote> # safely add a repo to aiwf.yaml (and layers), validate, and sync
 aiwf repo create [--docs DOCS_REPO] <owner/repo> # create a new GitHub repo (private by default) via gh, add to aiwf.yaml, and sync
 aiwf issue show|list|comment|transition|create …  # issue tracker reads and writes for the skills (`aiwf jira` is the old name)
@@ -50,7 +50,7 @@ The engineer picks the **size** first (the workspace CLAUDE.md asks "Which path?
 
 When unsure, choose full. The rules live in `skills/_reference/documents.md`.
 
-With the Kan docs store (see **Docs stores** below) there's no PR: every document is a card, published as a draft, and a reviewer approves the PRD and the spec by applying the approval label in Kan before `/tickets` runs.
+With a remote docs store (`kan`, `jira`, `confluence`, `linear` or `github`; see **Docs stores** below) there's no PR: every document is a remote card, issue or page, published as a draft, and a reviewer approves the PRD and the spec by applying `approvedLabel` before `/tickets` runs. With `docs.store: local`, documents stay in the local folder and are approved directly in-tree.
 
 **One PR per change** in the docs repo: the PRD amendment, the spec and its tickets go in together and move from `draft` to `approved` in that PR. When the client or PM must sign off the business rules first, the PRD amendment gets its own PR first. Approval is a reviewed merge, which branch protection enforces (see `docs/docs-repo-setup.md`).
 
@@ -150,38 +150,81 @@ Names (statuses, lists, states, labels) match ignoring case, and an unknown one 
 
 ## Docs stores
 
-`docs.store` says where the documents live. `git` (the default, and what every `docs:` block without `store` means) is the docs repo described everywhere else here: branches, PRs, and approval by a reviewed merge into `docs.baseBranch`. `kan` keeps every document as a card on a Kan board instead, with no git repo, CI or CODEOWNERS.
+`docs.store` says where the project's PRDs, specs, tickets and architecture map live. It is completely independent of `tracker.kind` — any docs store pairs with any issue tracker (e.g. Kan docs + Jira tickets, both on Jira, Confluence docs + Jira tickets, all GitHub, or all local).
+
+| `store` | Where documents live | Required fields | Optional / inherited fields | Credentials |
+|---|---|---|---|---|
+| `git` *(default)* | Git repo (branches + reviewed PRs) | `baseBranch` | — | SSH key (+ `gh` for PRs) |
+| `local` | Plain local folder (no git, no remote sync; in-tree approval) | *(none)* | — | *(none)* |
+| `kan` | Cards on a Kan board | `board`, `lists { architecture, prds, specs, tickets? }`, `approvedLabel` | `site` (inherited if `tracker.kind: kan`), `draftLabel`, `allowSelfApproval` | `$AIWF_KAN_TOKEN` |
+| `jira` | Issues in a Jira Cloud project | `approvedLabel` | `site` & `project` (inherited if tracker is Jira), `issueType` (default `Task`), `scopeLabel` (default `aiwf-doc`), `draftLabel`, `allowSelfApproval` | `$AIWF_JIRA_TOKEN` + `jira.email` |
+| `confluence` | Pages in a Confluence Cloud space | `space`, `approvedLabel` | `site` (inherited if tracker is Jira), `parentPageId`, `draftLabel`, `allowSelfApproval` | `$AIWF_CONFLUENCE_TOKEN` (or `$AIWF_JIRA_TOKEN`) + `confluence.email` (or `jira.email`) |
+| `linear` | Issues in a Linear team | `approvedLabel` | `team` (inherited if `tracker.kind: linear`), `state`, `scopeLabel` (default `aiwf-doc`), `draftLabel`, `allowSelfApproval` | `$AIWF_LINEAR_TOKEN` |
+| `github` | GitHub Issues in a repo | `approvedLabel` | `repo` (inherited if `tracker.kind: github`), `scopeLabel` (default `aiwf-doc`), `draftLabel`, `allowSelfApproval` | `$AIWF_GITHUB_TOKEN` (or `gh auth token`) |
+
+Example remote store blocks (each also generated by `aiwf init --docs-store <store>`):
 
 ```yaml
+# Kan docs board (can pair with Jira, Kan, Linear, GitHub or no tracker)
 docs:
   store: kan
-  site: https://hasthiya-kan.vercel.app   # optional when tracker.kind is kan: the tracker's site is used
-  board: u53izm228xhr                     # the docs board's public id (may be the tracker's board)
-  lists:                                  # list names on that board
-    architecture: Architecture            # ARCHITECTURE.md and architecture/*.md
-    prds: PRDs                            # prds/<area>/prd.md (and evidence notes)
-    specs: Specs                          # specs/<KEY>-<slug>/spec.md (and evidence notes)
-    tickets: Tickets                      # optional; spec tickets, else in the specs list
-  approvedLabel: Approved                 # a person applies it to approve; aiwf never does
-  draftLabel: Draft                       # optional; aiwf puts it on every card it writes
-  # allowSelfApproval: true               # count approvals applied with aiwf's own Kan account
+  site: https://hasthiya-kan.vercel.app   # optional when tracker.kind is kan
+  board: u53izm228xhr
+  lists: { architecture: Architecture, prds: PRDs, specs: Specs, tickets: Tickets }
+  approvedLabel: Approved
+  draftLabel: Draft
+
+# Jira Cloud docs (omit site & project when tracker is also Jira)
+docs:
+  store: jira
+  site: acme.atlassian.net
+  project: DOCS
+  scopeLabel: aiwf-doc                    # default: keeps docs separate from sprint tickets
+  approvedLabel: aiwf-approved
+  draftLabel: aiwf-draft
+
+# Confluence Cloud docs (omit site when tracker is Jira)
+docs:
+  store: confluence
+  site: acme.atlassian.net
+  space: DOCS
+  approvedLabel: aiwf-approved
+  draftLabel: aiwf-draft
+
+# Linear docs (omit team when tracker is also Linear)
+docs:
+  store: linear
+  team: ENG
+  scopeLabel: aiwf-doc
+  approvedLabel: aiwf-approved
+  draftLabel: aiwf-draft
+
+# GitHub Issues docs (omit repo when tracker is also GitHub)
+docs:
+  store: github
+  repo: acme/docs
+  scopeLabel: aiwf-doc
+  approvedLabel: aiwf-approved
+  draftLabel: aiwf-draft
+
+# Local plain folder (no git, no remote sync)
+docs:
+  store: local
 ```
 
-The token is `$AIWF_KAN_TOKEN`, as for the Kan tracker. Create the lists and labels on the board first; `aiwf doctor` names any that are missing.
+**The docs folder (remote stores)** holds `aiwf.yaml` and the local working copy of the documents, plus `.aiwf/` (written only by `aiwf docs`): `<store>-docs-state.json` maps each path to its remote record with the text's hash at the last sync and its approved hash; `approved/<path>` keeps the text approved remotely; `remote/<path>` holds a remote record's text when a pull found it changed on both sides. `aiwf.yaml` isn't stored remotely: share it with the team another way (e.g. a shared drive), since it's what the sandbox and the guard are built from.
 
-**The docs folder** holds `aiwf.yaml` and the working copy of the documents, plus `.aiwf/` (written only by `aiwf docs`): `kan-docs-state.json` maps each path to its card with the text's hash at the last sync and its approved hash; `approved/<path>` keeps the text Kan approved; `remote/<path>` holds a card's text when a pull found it changed on both sides. `aiwf.yaml` isn't on the board: share it with the team another way (e.g. a shared drive), since it's what the sandbox and the guard are built from.
+**Records.** One remote record (card, issue or page) per managed file (`ARCHITECTURE.md`, `architecture/**/*.md`, `prds/**/*.md`, `specs/**/*.md`). Its title is readable (`PRD · Billing`, `Spec · BET-3 · Boost`, `Ticket · BET-3-boost #01 · API`), its body carries the file's markdown plus a hidden `<!-- aiwf:path=prds/billing/prd.md -->` marker. Jira and Confluence wrap the raw markdown inside an ADF `codeBlock` (`language: "markdown"`) so YAML frontmatter, tables, code fences and the path marker round-trip losslessly; Kan, Linear and GitHub store native Markdown. Kan, Confluence and Linear link tickets under their parent spec record; Jira, Linear and GitHub tag doc issues with `scopeLabel` (default `aiwf-doc`) so docs can share a project, team or repo with sprint tickets cleanly.
 
-**Cards.** One card per managed file (`ARCHITECTURE.md`, `architecture/**/*.md`, `prds/**/*.md`, `specs/**/*.md`). Its title is readable (`PRD · Billing`, `Spec · BET-3 · Boost`, `Ticket · BET-3-boost #01 · API`), its description is the file's markdown, and an HTML comment at its end, `<!-- aiwf:path=prds/billing/prd.md -->`, names the file. A ticket's card is created as a sub-card of its spec's.
+**`aiwf docs pull <policy>`** (also run by `aiwf sync` and `aiwf docs sync`) reads every managed remote record and writes the files. It never overwrites a local edit: an edit made only here is `kept`; an edit made on both sides is a `conflict`, with the remote text saved to `.aiwf/remote/<path>` to merge. It refuses a record whose marker isn't a managed path, two records claiming one path, and symlinks or hard links in the folder; a record edited into HTML is skipped. A record with `approvedLabel` is approved: the pull writes `status: approved` into the PRD or spec, and records its hash and a copy under `.aiwf/approved/`. A record without it is written back as `status: draft`. `aiwf docs fetch <policy>` shows what a pull would do, and which files would publish, without writing.
 
-**`aiwf docs pull <policy>`** (also run by `aiwf sync` and `aiwf docs sync`) reads every card in the configured lists and writes the files. It never overwrites a local edit: an edit made only here is `kept`; an edit made here and in Kan is a `conflict`, with Kan's text saved to `.aiwf/remote/<path>` to merge. It refuses a card whose marker isn't a managed path, two cards claiming one path, and symlinks or hard links in the folder; a card edited into HTML is skipped. A card with `approvedLabel` is approved: the pull writes `status: approved` into the PRD or spec, and records its hash and a copy under `.aiwf/approved/`. A card without it is written back as `status: draft`. `aiwf docs fetch <policy>` shows what a pull would do, and which files would publish, without writing.
+**`aiwf docs publish <policy> [--force]`** (`push` is the same) runs `aiwf validate` first, except the remote approval check, and stops on any error. Then, for every new or edited file: it refuses a record changed remotely since the last pull (a `conflict`, unless `--force`), creates or updates the record, puts `draftLabel` on it, and comments what changed. A PRD or spec always goes up as `status: draft` (and the local file follows), and an approved record whose text changed loses `approvedLabel`, so a person approves the new text. Kan descriptions over Kan's 10 000-character create cap are created short and patched in full.
 
-**`aiwf docs publish <policy> [--force]`** (`push` is the same) runs `aiwf validate` first, except the Kan approval check, and stops on any error. Then, for every new or edited file: it refuses a card changed in Kan since the last pull (a `conflict`, unless `--force`), creates or updates the card, puts `draftLabel` on it, and comments on the card what changed. A PRD or spec always goes up as `status: draft` (and the local file follows), and an approved card whose text changed loses `approvedLabel`, so a person approves the new text. Kan caps a new card's description at 10 000 characters: a longer document is created with a short placeholder and then patched in full.
+**Approval without git.** For any remote store, `aiwf validate` fails a PRD or spec marked `status: approved` whose text isn't the exact text approved at the last pull, so editing the header approves nothing, and the gates (an approved spec needs its PRD approved; tickets need their spec approved) hold as in git. An approval label applied with the same account aiwf uses (checked via Kan activities, Jira changelog, Linear issue history, GitHub issue events, or Confluence label owner when provided) doesn't count unless `allowSelfApproval: true`. `<docs>/.aiwf/` is write-locked for the agent in the sandbox and the guard. For `docs.store: local`, approval is in-tree (`status: approved` set once the engineer confirms in chat).
 
-**Approval without git.** `aiwf validate` fails a PRD or spec marked `status: approved` whose text isn't the exact text Kan approved at the last pull, so editing the header approves nothing, and the gates (an approved spec needs its PRD approved; tickets need their spec approved) hold as in git. An approval label applied with the same Kan account aiwf uses (the token's owner, read from the card's activity) doesn't count unless `allowSelfApproval: true`, since the agent holds that token. `<docs>/.aiwf/` is write-locked for the agent in the sandbox and the guard.
+**The sandbox and the guard.** For remote stores, `aiwf docs sync|fetch|pull|push|publish <policy>` are sandbox exceptions and the remote docs API host is added to `network.allowedDomains` alongside the active tracker's host. The guard approves `sync`, `fetch` and `pull` without a prompt; the engineer confirms each `publish`. For `docs.store: local`, only `aiwf docs sync <policy>` is needed (auto-approved). `pr` and `pr-view` apply only to `store: git`.
 
-**The sandbox and the guard.** `aiwf docs sync|fetch|pull|push|publish <policy>` are sandbox exceptions (they read and write Kan, and `.aiwf/`), and the Kan docs host is an allowed domain. The guard approves `sync`, `fetch` and `pull` without a prompt; the engineer confirms each `publish`. `pr` and `pr-view` don't apply.
-
-**Adding a store:** a variant in `DocsConfig` (`schema.rs`), an `impl DocsBackend` (list, fetch, create, update, mark_draft, comment, approval_problem) in `cli/src/docs_store/<name>.rs`, and its arms in `main.rs`'s `docs` command, `doctor.rs` and `settings.rs`. Pull, publish, conflicts and the approval gate are in `docs_store/mod.rs` and work for any backend.
+**Adding a store:** a variant in `DocsStoreKind` and `DocsConfig` (`schema.rs`), an `impl DocsBackend` (list, fetch, create, update, mark_draft, comment, approval_problem, doctor) in `cli/src/docs_store/<name>.rs`, its template in `templates/docs-store-<name>.yaml`, and its arms in `docs_store/mod.rs` and `init.rs`. Pull, publish, conflicts, doctor, settings, guard, skills and the approval gate pick it up automatically.
 
 ## Workspace safety (multi-agent)
 
@@ -195,7 +238,7 @@ Inside Claude Code's OS sandbox:
 
 - **Writes:** only the workspace and the docs repo. Within them, nothing in a code repo except its `.codegraph/` index (CodeGraph writes even to answer a query), and nothing sync owns: `.aiwf/` state and policy, `.claude/`, `CLAUDE.md`, `aiwf.yaml`. Each repo's entries are listed one by one and refreshed on every sync, and the Edit permission rules use the same list: Claude Code adds Edit denials to the sandbox's, so one rule over a whole repo would make the index read-only too. The cost is that a *new* top-level file in a repo isn't covered until the next sync. Existing files always stay read-only.
 - **Reads:** not the secret files sync finds in the clones (the `deny` patterns, expanded into real paths), and not `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh` or `~/.config/aiwf`.
-- **Network:** only the active issue tracker's API host: the Jira site, the Kan site, `api.linear.app` or `api.github.com`. None when no tracker is on.
+- **Network:** only the active issue tracker's API host and (when using a remote docs store) the active docs store's API host: the Jira/Confluence site, the Kan site, `api.linear.app` or `api.github.com`. None when both are local/off.
 - **No way around it:** `allowUnsandboxedCommands: false`, `failIfUnavailable: true` and `disableBypassPermissionsMode: "disable"`.
 - **Docs-repo and sync exceptions:** `excludedCommands` holds the six exact commands `aiwf docs <sync|fetch|pull|push|pr|pr-view> <workspace>/.aiwf/guard.json` plus `aiwf repo add --docs <docs>` and `aiwf repo create --docs <docs>`, so only those standalone calls run outside the sandbox with your SSH keys, `gh` auth and network. Claude Code keeps a call sandboxed when anything is chained to it. Every git call runs with hooks off (`core.hooksPath=/dev/null`), refuses the base branch on push/PR and never forces. What they trust is write-locked: the policy file, `aiwf.yaml`, and the docs repo's `.git/config` and `.git/hooks`. `aiwf repo add` and `aiwf repo create` touch only `repos:` and requested `layers[].repos` (verifying `sandbox`, `deny`, `workspace`, `tracker`, the legacy `jira` and `docs` are unchanged) and are **never** auto-approved by the guard, so Claude Code always prompts the engineer to confirm the exact repo before running (`aiwf repo create` defaults to `--visibility private`). `aiwf docs pr` reads its title and body from `<workspace>/.aiwf/pr.md` (writable inside the workspace, never committed) and cleans it up after creating or updating the PR; if `gh` isn't installed or logged in, the push still succeeds and prints GitHub's create-PR link. An organization that enforces the sandbox through managed settings ignores a workspace's `excludedCommands`; then `/workspace-sync` falls back to asking the engineer to run `! aiwf sync`.
 - **Git:** the guard allows branching (including safe merged-only `branch -d`), staging, committing, merging and non-destructive stashing (`push`/`pop`/`apply`/`list`/`show`, never `drop`/`clear`) in the docs repo only; in the code repos git stays read-only, and the sandbox write-locks their `.git` too.
@@ -263,6 +306,8 @@ cli/                   the `aiwf` Rust crate
   src/release.rs       versions, the newest release, aiwf update
   src/doctor.rs        aiwf doctor
   src/guard.rs         aiwf guard
+  src/docs_store/      pluggable docs stores: the DocsBackend trait and sync/approval engine (mod.rs),
+                       safe local file I/O (local.rs), and backends: kan, jira, confluence, linear, github
   src/tracker/         aiwf issue: the TrackerBackend and IssueTracker traits (mod.rs), the shared
                        HTTP client, and one module per backend: jira, kan, linear, github
   tests/               focused tests, with fixtures for a made-up "acme" project

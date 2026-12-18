@@ -91,7 +91,7 @@ pub fn workspace_settings(
         docs.join(".git/config"),
         docs.join(".git/hooks/**"),
     ];
-    if store == DocsStoreKind::Kan {
+    if store.is_remote() {
         // The sync state and approved snapshots only `aiwf docs pull`/`publish` may write: the
         // approval gate trusts them.
         protected.push(docs.join(format!("{}/**", crate::docs_store::META_DIR)));
@@ -174,25 +174,30 @@ fn locked_repo_entries(code_repos: &[PathBuf]) -> Vec<LockedEntry> {
 /// by the guard when given the exact policy path.
 pub const DOCS_SUBCOMMANDS: &[&str] = &["sync", "fetch", "pull", "push", "pr", "pr-view"];
 
-/// The `aiwf docs` subcommands of a Kan docs store, allowed outside the sandbox. `push` is
-/// another name for `publish`.
-pub const KAN_DOCS_SUBCOMMANDS: &[&str] = &["sync", "fetch", "pull", "push", "publish"];
+/// The `aiwf docs` subcommands of a remote docs store (Kan, Jira, Confluence, Linear, GitHub
+/// Issues), allowed outside the sandbox. `push` is another name for `publish`.
+pub const REMOTE_DOCS_SUBCOMMANDS: &[&str] = &["sync", "fetch", "pull", "push", "publish"];
+
+/// Alias kept for callers written before `0.8.0`.
+pub const KAN_DOCS_SUBCOMMANDS: &[&str] = REMOTE_DOCS_SUBCOMMANDS;
 
 /// The `aiwf docs` subcommands a store runs outside the sandbox.
 pub fn docs_subcommands(store: DocsStoreKind) -> &'static [&'static str] {
     match store {
         DocsStoreKind::Git => DOCS_SUBCOMMANDS,
-        DocsStoreKind::Kan => KAN_DOCS_SUBCOMMANDS,
+        DocsStoreKind::Local => &["sync"],
+        _ => REMOTE_DOCS_SUBCOMMANDS,
     }
 }
 
 /// The ones the guard approves without asking. A git push only proposes a change, which a PR
-/// review approves; a Kan publish rewrites the team's cards (and withdraws approvals), so the
-/// engineer confirms each one, like every other tracker write.
+/// review approves; a remote publish rewrites the team's remote records (and withdraws approvals),
+/// so the engineer confirms each one, like every other tracker write.
 pub fn auto_approved_docs_subcommands(store: DocsStoreKind) -> &'static [&'static str] {
     match store {
         DocsStoreKind::Git => DOCS_SUBCOMMANDS,
-        DocsStoreKind::Kan => &["sync", "fetch", "pull"],
+        DocsStoreKind::Local => &["sync"],
+        _ => &["sync", "fetch", "pull"],
     }
 }
 
@@ -241,7 +246,7 @@ fn sandbox(
     deny_read.extend(PRIVATE_HOME_PATHS.iter().map(|path| (*path).to_owned()));
 
     let mut allowed_domains: Vec<String> = crate::tracker::active(config).map(|tracker| tracker.allowed_domains()).unwrap_or_default();
-    if let Some(host) = crate::docs_store::kan::host(config)
+    if let Some(host) = crate::docs_store::host(config)
         && !allowed_domains.contains(&host)
     {
         allowed_domains.push(host);
@@ -336,7 +341,7 @@ fn guard_hook_command(workspace: &Path, guard_binary: &Path) -> String {
 /// Writes `.claude/settings.json`, `.gemini/settings.json`, `.agents/hooks.json` and
 /// `.aiwf/guard.json` into the workspace.
 pub fn write_workspace_settings(config: &WorkflowConfig, workspace: &Path, docs_root: &Path) -> Result<()> {
-    if config.docs.store() == DocsStoreKind::Kan {
+    if config.docs.is_remote() {
         // The sandbox write-locks it, so it must exist before the agent's first session.
         let meta = docs_root.join(crate::docs_store::META_DIR);
         std::fs::create_dir_all(&meta).with_context(|| format!("can't create {}", meta.display()))?;

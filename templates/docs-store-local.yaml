@@ -1,0 +1,5 @@
+# Plain local folder: no git repo, no remote sync, no CI or CODEOWNERS.
+# "Approved" means `status: approved` in the file itself, set once you approve it in chat:
+# /spec builds only on approved PRDs, and /tickets only on approved specs.
+docs:
+  store: local

@@ -197,9 +197,20 @@ pub struct WorkflowConfig {
 pub enum DocsConfig {
     /// The folder holding `aiwf.yaml` is a git repo; approval is merging into `baseBranch`.
     Git(GitDocs),
+    /// A plain local folder with no git repo and no remote sync; approval is in-tree
+    /// (`status: approved` set once the engineer approves).
+    Local,
     /// The documents are cards on a Kan board, synced into the folder holding `aiwf.yaml` by
     /// `aiwf docs pull` and `aiwf docs publish`; approval is a label a person applies in Kan.
     Kan(KanDocs),
+    /// The documents are issues in a Jira Cloud project; approval is a label a person applies.
+    Jira(JiraDocs),
+    /// The documents are pages in a Confluence Cloud space; approval is a page label.
+    Confluence(ConfluenceDocs),
+    /// The documents are issues in a Linear team; approval is a label a person applies.
+    Linear(LinearDocs),
+    /// The documents are GitHub Issues in a repo; approval is a label a person applies.
+    GitHub(GitHubDocs),
 }
 
 /// Which store a `docs:` block names.
@@ -208,30 +219,132 @@ pub enum DocsConfig {
 pub enum DocsStoreKind {
     #[default]
     Git,
+    Local,
     Kan,
+    Jira,
+    Confluence,
+    Linear,
+    GitHub,
+}
+
+impl DocsStoreKind {
+    /// True for remote stores synced with `aiwf docs pull` and `aiwf docs publish`.
+    pub fn is_remote(self) -> bool {
+        !matches!(self, Self::Git | Self::Local)
+    }
+
+    /// Short lowercase id; names the state file (`.aiwf/<id>-docs-state.json`).
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Git => "git",
+            Self::Local => "local",
+            Self::Kan => "kan",
+            Self::Jira => "jira",
+            Self::Confluence => "confluence",
+            Self::Linear => "linear",
+            Self::GitHub => "github",
+        }
+    }
+
+    /// Human-readable name shown in doctor, skills and reports.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Git => "Git",
+            Self::Local => "local folder",
+            Self::Kan => "Kan",
+            Self::Jira => "Jira",
+            Self::Confluence => "Confluence",
+            Self::Linear => "Linear",
+            Self::GitHub => "GitHub Issues",
+        }
+    }
+
+    /// Singular noun for one remote record ("card", "issue", "page").
+    pub fn record_word(self) -> &'static str {
+        match self {
+            Self::Kan => "card",
+            Self::Jira | Self::Linear | Self::GitHub => "issue",
+            Self::Confluence => "page",
+            Self::Git | Self::Local => "file",
+        }
+    }
 }
 
 impl DocsConfig {
     pub fn store(&self) -> DocsStoreKind {
         match self {
             Self::Git(_) => DocsStoreKind::Git,
+            Self::Local => DocsStoreKind::Local,
             Self::Kan(_) => DocsStoreKind::Kan,
+            Self::Jira(_) => DocsStoreKind::Jira,
+            Self::Confluence(_) => DocsStoreKind::Confluence,
+            Self::Linear(_) => DocsStoreKind::Linear,
+            Self::GitHub(_) => DocsStoreKind::GitHub,
         }
+    }
+
+    /// True when documents live in a remote store (Kan, Jira, Confluence, Linear or GitHub Issues).
+    pub fn is_remote(&self) -> bool {
+        self.store().is_remote()
     }
 
     /// The git base branch, for `store: git`.
     pub fn base_branch(&self) -> Option<&BranchName> {
         match self {
             Self::Git(git) => Some(&git.base_branch),
-            Self::Kan(_) => None,
+            _ => None,
         }
     }
 
     /// The Kan settings, for `store: kan`.
     pub fn kan(&self) -> Option<&KanDocs> {
         match self {
-            Self::Git(_) => None,
             Self::Kan(kan) => Some(kan),
+            _ => None,
+        }
+    }
+
+    /// The Jira docs settings, for `store: jira`.
+    pub fn jira(&self) -> Option<&JiraDocs> {
+        match self {
+            Self::Jira(jira) => Some(jira),
+            _ => None,
+        }
+    }
+
+    /// The Confluence docs settings, for `store: confluence`.
+    pub fn confluence(&self) -> Option<&ConfluenceDocs> {
+        match self {
+            Self::Confluence(confluence) => Some(confluence),
+            _ => None,
+        }
+    }
+
+    /// The Linear docs settings, for `store: linear`.
+    pub fn linear(&self) -> Option<&LinearDocs> {
+        match self {
+            Self::Linear(linear) => Some(linear),
+            _ => None,
+        }
+    }
+
+    /// The GitHub Issues docs settings, for `store: github`.
+    pub fn github(&self) -> Option<&GitHubDocs> {
+        match self {
+            Self::GitHub(github) => Some(github),
+            _ => None,
+        }
+    }
+
+    /// The approval label name, for any remote docs store.
+    pub fn approved_label(&self) -> Option<&str> {
+        match self {
+            Self::Kan(kan) => Some(&kan.approved_label),
+            Self::Jira(jira) => Some(&jira.approved_label),
+            Self::Confluence(confluence) => Some(&confluence.approved_label),
+            Self::Linear(linear) => Some(&linear.approved_label),
+            Self::GitHub(github) => Some(&github.approved_label),
+            Self::Git(_) | Self::Local => None,
         }
     }
 }
@@ -279,6 +392,79 @@ pub struct KanDocLists {
     pub tickets: Option<Text>,
 }
 
+/// `store: jira`: documents stored as issues in a Jira Cloud project. Credentials: `jira.email` in
+/// the personal config and `$AIWF_JIRA_TOKEN`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JiraDocs {
+    /// The Jira site (e.g. `acme.atlassian.net`). Optional when the tracker is Jira.
+    pub site: Option<Site>,
+    /// The Jira project key holding the doc issues (e.g. `DOCS` or the tracker's project).
+    /// Optional when the tracker is Jira.
+    pub project: Option<JiraProjectKey>,
+    /// Issue type for created doc issues (defaults to `Task`, or the Jira tracker's `issueTypes.task`).
+    pub issue_type: Option<Text>,
+    /// Label applied to every doc issue so docs stay separate from sprint tickets (default `aiwf-doc`).
+    pub scope_label: Option<Text>,
+    /// The label a reviewer applies in Jira to approve a document. aiwf never applies it.
+    pub approved_label: Text,
+    /// Optional label aiwf puts on every doc issue it writes.
+    pub draft_label: Option<Text>,
+    /// Whether an approval applied with aiwf's own Jira account counts.
+    pub allow_self_approval: bool,
+}
+
+/// `store: confluence`: documents stored as pages in a Confluence Cloud space. Credentials:
+/// `confluence.email` (or `jira.email`) in personal config and `$AIWF_CONFLUENCE_TOKEN` (or
+/// `$AIWF_JIRA_TOKEN`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfluenceDocs {
+    /// The Atlassian site (e.g. `acme.atlassian.net`). Optional when the tracker is Jira.
+    pub site: Option<Site>,
+    /// Confluence space key (e.g. `DOCS`).
+    pub space: Text,
+    /// Optional parent page id under which all doc pages are created.
+    pub parent_page_id: Option<Text>,
+    /// Page label a reviewer applies in Confluence to approve a document.
+    pub approved_label: Text,
+    /// Optional page label aiwf puts on every page it writes.
+    pub draft_label: Option<Text>,
+    /// Whether an approval applied with aiwf's own Atlassian account counts.
+    pub allow_self_approval: bool,
+}
+
+/// `store: linear`: documents stored as issues in a Linear team. Token: `$AIWF_LINEAR_TOKEN`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinearDocs {
+    /// Linear team key (e.g. `ENG`). Optional when `tracker.kind` is `linear`.
+    pub team: Option<TeamKey>,
+    /// Optional workflow state new doc issues start in.
+    pub state: Option<Text>,
+    /// Label applied to every doc issue so docs stay separate from sprint issues (default `aiwf-doc`).
+    pub scope_label: Option<Text>,
+    /// The label a reviewer applies in Linear to approve a document.
+    pub approved_label: Text,
+    /// Optional label aiwf puts on every doc issue it writes.
+    pub draft_label: Option<Text>,
+    /// Whether an approval applied with aiwf's own Linear account counts.
+    pub allow_self_approval: bool,
+}
+
+/// `store: github`: documents stored as GitHub Issues in a repo. Token: `$AIWF_GITHUB_TOKEN` (or
+/// `gh auth token`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitHubDocs {
+    /// GitHub repo `owner/name`. Optional when `tracker.kind` is `github`.
+    pub repo: Option<GitHubRepo>,
+    /// Label applied to every doc issue so docs stay separate from code issues (default `aiwf-doc`).
+    pub scope_label: Option<Text>,
+    /// The label a reviewer applies on GitHub to approve a document.
+    pub approved_label: Text,
+    /// Optional label aiwf puts on every doc issue it writes.
+    pub draft_label: Option<Text>,
+    /// Whether an approval applied with aiwf's own GitHub account counts.
+    pub allow_self_approval: bool,
+}
+
 /// The `docs:` block as written, before it's checked against its `store`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -289,6 +475,14 @@ struct RawDocs {
     site: Option<Site>,
     board: Option<KanId>,
     lists: Option<KanDocLists>,
+    project: Option<JiraProjectKey>,
+    issue_type: Option<Text>,
+    space: Option<Text>,
+    parent_page_id: Option<Text>,
+    team: Option<TeamKey>,
+    state: Option<Text>,
+    repo: Option<GitHubRepo>,
+    scope_label: Option<Text>,
     approved_label: Option<Text>,
     draft_label: Option<Text>,
     allow_self_approval: Option<bool>,
@@ -297,36 +491,90 @@ struct RawDocs {
 impl TryFrom<RawDocs> for DocsConfig {
     type Error = String;
     fn try_from(raw: RawDocs) -> Result<Self, String> {
-        match raw.store {
+        let store = raw.store;
+        // Every optional field paired with which store(s) allow it.
+        let checks: [(&str, bool, &[DocsStoreKind], &str); 15] = [
+            ("baseBranch", raw.base_branch.is_some(), &[DocsStoreKind::Git], "store: git"),
+            ("site", raw.site.is_some(), &[DocsStoreKind::Kan, DocsStoreKind::Jira, DocsStoreKind::Confluence], "store: kan, jira or confluence"),
+            ("board", raw.board.is_some(), &[DocsStoreKind::Kan], "store: kan"),
+            ("lists", raw.lists.is_some(), &[DocsStoreKind::Kan], "store: kan"),
+            ("project", raw.project.is_some(), &[DocsStoreKind::Jira], "store: jira"),
+            ("issueType", raw.issue_type.is_some(), &[DocsStoreKind::Jira], "store: jira"),
+            ("space", raw.space.is_some(), &[DocsStoreKind::Confluence], "store: confluence"),
+            ("parentPageId", raw.parent_page_id.is_some(), &[DocsStoreKind::Confluence], "store: confluence"),
+            ("team", raw.team.is_some(), &[DocsStoreKind::Linear], "store: linear"),
+            ("state", raw.state.is_some(), &[DocsStoreKind::Linear], "store: linear"),
+            ("repo", raw.repo.is_some(), &[DocsStoreKind::GitHub], "store: github"),
+            ("scopeLabel", raw.scope_label.is_some(), &[DocsStoreKind::Jira, DocsStoreKind::Linear, DocsStoreKind::GitHub], "store: jira, linear or github"),
+            (
+                "approvedLabel",
+                raw.approved_label.is_some(),
+                &[DocsStoreKind::Kan, DocsStoreKind::Jira, DocsStoreKind::Confluence, DocsStoreKind::Linear, DocsStoreKind::GitHub],
+                "remote docs stores (kan, jira, confluence, linear, github)",
+            ),
+            (
+                "draftLabel",
+                raw.draft_label.is_some(),
+                &[DocsStoreKind::Kan, DocsStoreKind::Jira, DocsStoreKind::Confluence, DocsStoreKind::Linear, DocsStoreKind::GitHub],
+                "remote docs stores (kan, jira, confluence, linear, github)",
+            ),
+            (
+                "allowSelfApproval",
+                raw.allow_self_approval.is_some(),
+                &[DocsStoreKind::Kan, DocsStoreKind::Jira, DocsStoreKind::Confluence, DocsStoreKind::Linear, DocsStoreKind::GitHub],
+                "remote docs stores (kan, jira, confluence, linear, github)",
+            ),
+        ];
+        if let Some((field, _, _, allowed)) = checks.iter().find(|(_, set, stores, _)| *set && !stores.contains(&store)) {
+            return Err(format!("`{field}` is only for `{allowed}`; remove it or change `docs.store`"));
+        }
+        let missing = |field: &str| format!("missing field `{field}` (needed with `store: {}`)", store.id());
+        match store {
             DocsStoreKind::Git => {
-                let kan_only = [
-                    ("site", raw.site.is_some()),
-                    ("board", raw.board.is_some()),
-                    ("lists", raw.lists.is_some()),
-                    ("approvedLabel", raw.approved_label.is_some()),
-                    ("draftLabel", raw.draft_label.is_some()),
-                    ("allowSelfApproval", raw.allow_self_approval.is_some()),
-                ];
-                if let Some((field, _)) = kan_only.iter().find(|(_, set)| *set) {
-                    return Err(format!("`{field}` is only for `store: kan`; add `store: kan`, or remove it"));
-                }
-                let base_branch = raw.base_branch.ok_or("missing field `baseBranch` (or set `store: kan`)")?;
+                let base_branch = raw.base_branch.ok_or("missing field `baseBranch` (or set `store: local | kan | jira | confluence | linear | github`)")?;
                 Ok(Self::Git(GitDocs { base_branch }))
             }
-            DocsStoreKind::Kan => {
-                if raw.base_branch.is_some() {
-                    return Err("`baseBranch` is only for `store: git`: with `store: kan`, approval is a Kan label".to_owned());
-                }
-                let missing = |field: &str| format!("missing field `{field}` (needed with `store: kan`)");
-                Ok(Self::Kan(KanDocs {
-                    site: raw.site,
-                    board: raw.board.ok_or_else(|| missing("board"))?,
-                    lists: raw.lists.ok_or_else(|| missing("lists"))?,
-                    approved_label: raw.approved_label.ok_or_else(|| missing("approvedLabel"))?,
-                    draft_label: raw.draft_label,
-                    allow_self_approval: raw.allow_self_approval.unwrap_or(false),
-                }))
-            }
+            DocsStoreKind::Local => Ok(Self::Local),
+            DocsStoreKind::Kan => Ok(Self::Kan(KanDocs {
+                site: raw.site,
+                board: raw.board.ok_or_else(|| missing("board"))?,
+                lists: raw.lists.ok_or_else(|| missing("lists"))?,
+                approved_label: raw.approved_label.ok_or_else(|| missing("approvedLabel"))?,
+                draft_label: raw.draft_label,
+                allow_self_approval: raw.allow_self_approval.unwrap_or(false),
+            })),
+            DocsStoreKind::Jira => Ok(Self::Jira(JiraDocs {
+                site: raw.site,
+                project: raw.project,
+                issue_type: raw.issue_type,
+                scope_label: raw.scope_label,
+                approved_label: raw.approved_label.ok_or_else(|| missing("approvedLabel"))?,
+                draft_label: raw.draft_label,
+                allow_self_approval: raw.allow_self_approval.unwrap_or(false),
+            })),
+            DocsStoreKind::Confluence => Ok(Self::Confluence(ConfluenceDocs {
+                site: raw.site,
+                space: raw.space.ok_or_else(|| missing("space"))?,
+                parent_page_id: raw.parent_page_id,
+                approved_label: raw.approved_label.ok_or_else(|| missing("approvedLabel"))?,
+                draft_label: raw.draft_label,
+                allow_self_approval: raw.allow_self_approval.unwrap_or(false),
+            })),
+            DocsStoreKind::Linear => Ok(Self::Linear(LinearDocs {
+                team: raw.team,
+                state: raw.state,
+                scope_label: raw.scope_label,
+                approved_label: raw.approved_label.ok_or_else(|| missing("approvedLabel"))?,
+                draft_label: raw.draft_label,
+                allow_self_approval: raw.allow_self_approval.unwrap_or(false),
+            })),
+            DocsStoreKind::GitHub => Ok(Self::GitHub(GitHubDocs {
+                repo: raw.repo,
+                scope_label: raw.scope_label,
+                approved_label: raw.approved_label.ok_or_else(|| missing("approvedLabel"))?,
+                draft_label: raw.draft_label,
+                allow_self_approval: raw.allow_self_approval.unwrap_or(false),
+            })),
         }
     }
 }
@@ -488,6 +736,10 @@ pub struct UserConfig {
     /// This person's Jira login. The API token comes from `$AIWF_JIRA_TOKEN`, never this file.
     #[serde(default)]
     pub jira: Option<JiraUser>,
+    /// This person's Confluence login (optional; falls back to `jira.email`). The API token comes
+    /// from `$AIWF_CONFLUENCE_TOKEN` (or `$AIWF_JIRA_TOKEN`), never this file.
+    #[serde(default)]
+    pub confluence: Option<JiraUser>,
 }
 
 /// Who `aiwf issue` acts as in a Jira project.

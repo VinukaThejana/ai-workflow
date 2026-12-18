@@ -16,11 +16,15 @@ remoteRewrites:
   # - from: "git@github.com:"
   #   to: "https://github.com/"
 
-# Your Jira login, for the `aiwf issue` commands the skills run in a Jira project. The API token
-# goes in the environment, never in this file: export AIWF_JIRA_TOKEN=<token from id.atlassian.com>
-# Other trackers need only a token in the environment: AIWF_KAN_TOKEN, AIWF_LINEAR_TOKEN or
-# AIWF_GITHUB_TOKEN.
+# Your Atlassian login, for Jira (tracker or docs store) and Confluence (docs store). The API
+# token goes in the environment, never in this file:
+#   export AIWF_JIRA_TOKEN=<token from id.atlassian.com>
+#   export AIWF_CONFLUENCE_TOKEN=<token>  (optional: falls back to $AIWF_JIRA_TOKEN)
+# Other trackers and docs stores need only a token in the environment: AIWF_KAN_TOKEN,
+# AIWF_LINEAR_TOKEN or AIWF_GITHUB_TOKEN.
 # jira:
+#   email: you@company.com
+# confluence:                # optional: only if different from jira.email
 #   email: you@company.com
 
 # Where you keep each project's agent workspace, keyed by the project id in its aiwf.yaml.

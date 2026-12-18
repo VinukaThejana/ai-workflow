@@ -1,0 +1,14 @@
+# The documents live as issues in a Linear team, one issue per file, and this folder is their
+# local working copy: `aiwf docs pull` writes them here and `aiwf docs publish` sends edits back.
+# No git. "Approved" means a reviewer applied `approvedLabel` in Linear (someone other than the
+# Linear account aiwf runs as). Each person needs a Linear API key in $AIWF_LINEAR_TOKEN.
+# Create `scopeLabel`, `approvedLabel` and (if set) `draftLabel` on the team or workspace first.
+# Share this aiwf.yaml with the team (it isn't in Linear).
+docs:
+  store: linear
+  team: ENG                       # Linear team key; leave out when tracker.kind is linear
+  # state: Backlog                # optional: workflow state new doc issues start in
+  # scopeLabel: aiwf-doc          # label separating doc issues from sprint issues (default: aiwf-doc)
+  approvedLabel: aiwf-approved    # the label a reviewer applies in Linear to approve a document
+  draftLabel: aiwf-draft          # optional: the label aiwf puts on every doc issue it writes
+  # allowSelfApproval: true       # count approvals made with your own Linear account (solo projects)

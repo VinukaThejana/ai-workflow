@@ -55,8 +55,8 @@ Joining a project? Clone its docs repo instead; everything is already there.")]
         /// instead. Needed only for an SSH alias, a Jira login, or a workspace in another place.
         #[arg(long, conflicts_with_all = ["docs", "docs_store"])]
         user: bool,
-        /// Where the documents live: `git` (this folder is a git repo; the default) or `kan`
-        /// (cards on a Kan board, synced into this folder: no git, CI or CODEOWNERS).
+        /// Where the documents live: `git` (a git repo; default), `local` (plain folder, no git),
+        /// or a remote store (`kan`, `jira`, `confluence`, `linear`, `github`).
         #[arg(long, value_enum, default_value_t = DocsStoreArg::Git)]
         docs_store: DocsStoreArg,
     },
@@ -242,14 +242,24 @@ enum DocsCmd {
 #[derive(Clone, Copy, clap::ValueEnum)]
 enum DocsStoreArg {
     Git,
+    Local,
     Kan,
+    Jira,
+    Confluence,
+    Linear,
+    Github,
 }
 
 impl From<DocsStoreArg> for aiwf::schema::DocsStoreKind {
     fn from(arg: DocsStoreArg) -> Self {
         match arg {
             DocsStoreArg::Git => Self::Git,
+            DocsStoreArg::Local => Self::Local,
             DocsStoreArg::Kan => Self::Kan,
+            DocsStoreArg::Jira => Self::Jira,
+            DocsStoreArg::Confluence => Self::Confluence,
+            DocsStoreArg::Linear => Self::Linear,
+            DocsStoreArg::Github => Self::GitHub,
         }
     }
 }
@@ -717,9 +727,11 @@ fn repo_cmd(action: RepoCmd) -> ExitCode {
         skipped = outcome.sync_results.iter().filter(|result| result.is_skipped()).count();
         println!("\n{} synced, {skipped} skipped", outcome.sync_results.len() - skipped);
     }
-    let kan = load_workflow_config(&action_docs).is_ok_and(|config| config.docs.kan().is_some());
-    if kan {
-        println!("\nnext: share the updated {CONFIG_FILE} with the team (it isn't on the Kan docs board), so they get this repo too.");
+    let store = load_workflow_config(&action_docs).map(|config| config.docs.store()).unwrap_or_default();
+    if store == aiwf::schema::DocsStoreKind::Local {
+        println!("\nnext: {CONFIG_FILE} was updated locally.");
+    } else if store.is_remote() {
+        println!("\nnext: share the updated {CONFIG_FILE} with the team (it isn't stored in {}), so they get this repo too.", store.label());
     } else {
         println!("\nnext: commit {CONFIG_FILE} on a docs branch and open a PR (`aiwf docs pr`) so the team gets this repo too.");
     }
@@ -735,9 +747,12 @@ fn docs_cmd(action: DocsCmd) -> ExitCode {
     // before, even when its config doesn't load.
     if let Ok(policy) = read_policy(policy_path)
         && let Ok(config) = load_workflow_config(&policy.docs)
-        && config.docs.kan().is_some()
     {
-        return kan_docs_cmd(action, &policy, &config);
+        match config.docs.store() {
+            aiwf::schema::DocsStoreKind::Git => {}
+            aiwf::schema::DocsStoreKind::Local => return local_docs_cmd(action, &policy),
+            _ => return remote_docs_cmd(action, &policy, &config),
+        }
     }
     let run = |policy_path: &Path, f: fn(&GuardPolicy) -> anyhow::Result<String>| -> ExitCode {
         match read_policy(policy_path).map_err(anyhow::Error::msg).and_then(|policy| f(&policy)) {
@@ -756,12 +771,12 @@ fn docs_cmd(action: DocsCmd) -> ExitCode {
         DocsCmd::Fetch { policy } => run(&policy, |p| fetch_docs(p).map(|status| status.format())),
         DocsCmd::Pull { policy } => run(&policy, pull_docs),
         DocsCmd::Push { force: true, .. } => {
-            eprintln!("error   the git docs repo is never force-pushed; --force is only for `docs.store: kan`");
+            eprintln!("error   the git docs repo is never force-pushed; --force is only for remote docs stores (kan, jira, confluence, linear, github)");
             ExitCode::FAILURE
         }
         DocsCmd::Push { policy, force: false } => run(&policy, push_docs),
         DocsCmd::Publish { .. } => {
-            eprintln!("error   `aiwf docs publish` is for `docs.store: kan`; this docs repo is git: use `aiwf docs pr` (or `aiwf docs push`)");
+            eprintln!("error   `aiwf docs publish` is for remote docs stores (kan, jira, confluence, linear, github); this docs repo is git: use `aiwf docs pr` (or `aiwf docs push`)");
             ExitCode::FAILURE
         }
         DocsCmd::Pr { policy } => run(&policy, open_or_update_pr),
@@ -769,21 +784,46 @@ fn docs_cmd(action: DocsCmd) -> ExitCode {
     }
 }
 
-/// `aiwf docs …` for `docs.store: kan`: the docs board, through [`aiwf::docs_store`].
-fn kan_docs_cmd(action: DocsCmd, policy: &GuardPolicy, config: &aiwf::schema::WorkflowConfig) -> ExitCode {
-    use aiwf::docs_store::{kan, publish, pull, status};
+/// `aiwf docs …` for `docs.store: local`: plain folder with no remote sync or PRs.
+fn local_docs_cmd(action: DocsCmd, policy: &GuardPolicy) -> ExitCode {
+    match action {
+        DocsCmd::Sync { .. } => sync(&policy.docs),
+        _ => {
+            eprintln!("error   this project uses `docs.store: local`: documents live only in {} (no remote pull, publish or PRs)", policy.docs.display());
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `aiwf docs …` for any remote docs store (`kan`, `jira`, `confluence`, `linear`, `github`),
+/// through [`aiwf::docs_store`].
+fn remote_docs_cmd(action: DocsCmd, policy: &GuardPolicy, config: &aiwf::schema::WorkflowConfig) -> ExitCode {
+    use aiwf::docs_store::{connect, publish, pull, status};
     if let DocsCmd::Sync { .. } = action {
         return sync(&policy.docs);
     }
+    let store = config.docs.store();
     if let DocsCmd::Pr { .. } | DocsCmd::PrView { .. } = action {
-        eprintln!("error   this project's docs are on a Kan board: there are no PRs. Publish with `aiwf docs publish`; review and approval happen on the cards in Kan");
+        eprintln!(
+            "error   this project's docs are in {}: there are no PRs. Publish with `aiwf docs publish`; review and approval happen on the {}s in {}",
+            store.label(),
+            store.record_word(),
+            store.label(),
+        );
         return ExitCode::FAILURE;
     }
-    let result = kan::connect(config).and_then(|client| match action {
-        DocsCmd::Fetch { .. } => status(&client, &policy.docs).map(|report| report.format("status")).map(|text| (text, 0)),
-        DocsCmd::Pull { .. } => pull(&client, &policy.docs, false).map(|report| (report.format("pulled"), report.problems())),
+    let user = match load_user_config(&user_config_path()) {
+        Ok(user) => user,
+        Err(issue) => {
+            eprintln!("error   {issue}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let result = connect(config, &user).and_then(|client| match action {
+        DocsCmd::Fetch { .. } => status(client.as_ref(), &policy.docs).map(|report| report.format("status")).map(|text| (text, 0)),
+        DocsCmd::Pull { .. } => pull(client.as_ref(), &policy.docs, false).map(|report| (report.format("pulled"), report.problems())),
         DocsCmd::Push { force, .. } | DocsCmd::Publish { force, .. } => {
-            publish(&client, &policy.docs, config, force).map(|report| (report.format("published"), report.problems()))
+            publish(client.as_ref(), &policy.docs, config, force).map(|report| (report.format("published"), report.problems()))
         }
         DocsCmd::Sync { .. } | DocsCmd::Pr { .. } | DocsCmd::PrView { .. } => unreachable!("handled above"),
     });
@@ -857,15 +897,16 @@ fn sync(docs: &Path) -> ExitCode {
         println!("\naiwf {latest} is out (you have {}): run `aiwf update`, then sync again", Version::current());
     }
     let mut docs_problems = 0;
-    if config.docs.kan().is_some() {
-        println!("\ndocs (Kan board):");
-        match aiwf::docs_store::kan::connect(&config).and_then(|client| aiwf::docs_store::pull(&client, docs, false)) {
+    if config.docs.is_remote() {
+        let store = config.docs.store();
+        println!("\ndocs ({}):", store.label());
+        match aiwf::docs_store::connect(&config, &user).and_then(|client| aiwf::docs_store::pull(client.as_ref(), docs, false)) {
             Ok(report) => {
                 println!("{}", report.format("pulled"));
                 docs_problems = report.problems();
             }
             Err(error) => {
-                eprintln!("error   can't pull the docs board: {error:#}");
+                eprintln!("error   can't pull docs from {}: {error:#}", store.label());
                 docs_problems = 1;
             }
         }

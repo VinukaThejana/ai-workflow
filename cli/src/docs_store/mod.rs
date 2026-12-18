@@ -18,13 +18,17 @@
 //! fails a document marked `status: approved` whose text isn't exactly the approved text, so
 //! editing the frontmatter never approves anything.
 
+pub mod confluence;
+pub mod github;
+pub mod jira;
 pub mod kan;
+pub mod linear;
 pub mod local;
 
 use crate::frontmatter::split;
 use crate::hashes::content_hash;
 use crate::issues::Issue;
-use crate::schema::{DocsStoreKind, WorkflowConfig};
+use crate::schema::{DocsConfig, DocsStoreKind, UserConfig, WorkflowConfig};
 use anyhow::{Context, Result, bail};
 use local::{Collection, collection_of, has_status, is_managed_path, managed_files, read_doc, remove_doc, spec_of_ticket, write_doc};
 use regex::Regex;
@@ -91,6 +95,10 @@ pub trait DocsBackend {
     /// Why an approved record's approval doesn't count, if it doesn't (e.g. applied by the
     /// account aiwf runs as).
     fn approval_problem(&self, doc: &RemoteDoc) -> Result<Option<String>>;
+    /// Confirms credentials and remote container (board, project, space, team or repo).
+    fn doctor(&self) -> Result<String> {
+        Ok(format!("{} docs ready", self.name()))
+    }
 }
 
 /// The store `aiwf.yaml` declares.
@@ -98,11 +106,56 @@ pub fn store(config: &WorkflowConfig) -> DocsStoreKind {
     config.docs.store()
 }
 
+/// The API host the workspace sandbox must allow for `config`'s docs store, if it's remote.
+pub fn host(config: &WorkflowConfig) -> Option<String> {
+    match &config.docs {
+        DocsConfig::Git(_) | DocsConfig::Local => None,
+        DocsConfig::Kan(_) => kan::host(config),
+        DocsConfig::Jira(_) => jira::host(config),
+        DocsConfig::Confluence(_) => confluence::host(config),
+        DocsConfig::Linear(_) => Some("api.linear.app".to_owned()),
+        DocsConfig::GitHub(_) => Some("api.github.com".to_owned()),
+    }
+}
+
+/// Connects to the configured remote docs store (`kan`, `jira`, `confluence`, `linear` or `github`).
+pub fn connect(config: &WorkflowConfig, user: &UserConfig) -> Result<Box<dyn DocsBackend>> {
+    match &config.docs {
+        DocsConfig::Kan(_) => Ok(Box::new(kan::connect(config)?)),
+        DocsConfig::Jira(_) => Ok(Box::new(jira::connect(config, user)?)),
+        DocsConfig::Confluence(_) => Ok(Box::new(confluence::connect(config, user)?)),
+        DocsConfig::Linear(_) => Ok(Box::new(linear::connect(config)?)),
+        DocsConfig::GitHub(_) => Ok(Box::new(github::connect(config)?)),
+        DocsConfig::Git(_) | DocsConfig::Local => bail!("this project doesn't use a remote docs store (docs.store is {})", config.docs.store().id()),
+    }
+}
+
 /// Why the docs store settings can't work, if they can't. Checked when `aiwf.yaml` is loaded.
 pub fn config_problem(config: &WorkflowConfig) -> Option<String> {
-    (config.docs.kan().is_some() && kan::site(config).is_none()).then(|| {
-        "docs.site is required with `store: kan` unless `tracker.kind` is `kan` (then the tracker's site is used)".to_owned()
-    })
+    match &config.docs {
+        DocsConfig::Git(_) | DocsConfig::Local => None,
+        DocsConfig::Kan(_) => kan::site(config).is_none().then(|| {
+            "docs.site is required with `store: kan` unless `tracker.kind` is `kan` (then the tracker's site is used)".to_owned()
+        }),
+        DocsConfig::Jira(_) => {
+            if jira::site(config).is_none() {
+                Some("docs.site is required with `store: jira` unless the tracker is Jira (then the tracker's site is used)".to_owned())
+            } else if jira::project(config).is_none() {
+                Some("docs.project is required with `store: jira` unless the tracker is Jira (then the tracker's project is used)".to_owned())
+            } else {
+                None
+            }
+        }
+        DocsConfig::Confluence(_) => confluence::site(config).is_none().then(|| {
+            "docs.site is required with `store: confluence` unless the tracker is Jira (then the Jira site is used)".to_owned()
+        }),
+        DocsConfig::Linear(_) => linear::team(config).is_none().then(|| {
+            "docs.team is required with `store: linear` unless `tracker.kind` is `linear` (then the tracker's team is used)".to_owned()
+        }),
+        DocsConfig::GitHub(_) => github::repo(config).is_none().then(|| {
+            "docs.repo is required with `store: github` unless `tracker.kind` is `github` (then the tracker's repo is used)".to_owned()
+        }),
+    }
 }
 
 // ---------------------------------------------------------------- state
@@ -160,13 +213,14 @@ impl State {
 }
 
 /// Approval errors for a remote store: every PRD or spec marked `status: approved` must be
-/// exactly the text approved at the last pull. Nothing for `store: git`, where approval is the
-/// reviewed merge.
+/// exactly the text approved at the last pull. Nothing for `store: git` or `store: local`, where
+/// approval is in-tree.
 pub fn approval_issues(root: &Path, config: &WorkflowConfig, documents: &[(String, String)]) -> Vec<Issue> {
-    let Some(kan) = config.docs.kan() else { return Vec::new() };
-    let state = match State::load(root, kan::STORE_ID) {
+    let Some(approved_label) = config.docs.approved_label() else { return Vec::new() };
+    let store = config.docs.store();
+    let state = match State::load(root, store.id()) {
         Ok(state) => state,
-        Err(error) => return vec![Issue::error(State::file(kan::STORE_ID), format!("{error:#}"))],
+        Err(error) => return vec![Issue::error(State::file(store.id()), format!("{error:#}"))],
     };
     documents
         .iter()
@@ -176,8 +230,10 @@ pub fn approval_issues(root: &Path, config: &WorkflowConfig, documents: &[(Strin
             Issue::error(
                 file,
                 format!(
-                    "is marked approved, but Kan hasn't approved this text: run `aiwf docs publish`, have a reviewer (not you) apply the '{}' label to its card, then run `aiwf docs pull`",
-                    kan.approved_label
+                    "is marked approved, but {} hasn't approved this text: run `aiwf docs publish`, have a reviewer (not you) apply the '{}' label to its {}, then run `aiwf docs pull`",
+                    store.label(),
+                    approved_label,
+                    store.record_word(),
                 ),
             )
         })

@@ -1,0 +1,12 @@
+# The documents live as GitHub Issues in a repo, one issue per file, and this folder is their
+# local working copy: `aiwf docs pull` writes them here and `aiwf docs publish` sends edits back.
+# No git repo is needed for the docs folder. "Approved" means a reviewer applied `approvedLabel`
+# on GitHub (someone other than the GitHub account aiwf runs as). Each person needs a token in
+# $AIWF_GITHUB_TOKEN (or `gh auth login` outside the sandbox). Share this aiwf.yaml with the team.
+docs:
+  store: github
+  repo: example-org/example-docs  # GitHub repo holding doc issues; leave out when tracker.kind is github
+  # scopeLabel: aiwf-doc          # label separating doc issues from code issues (default: aiwf-doc)
+  approvedLabel: aiwf-approved    # the label a reviewer applies on GitHub to approve a document
+  draftLabel: aiwf-draft          # optional: the label aiwf puts on every doc issue it writes
+  # allowSelfApproval: true       # count approvals made with your own GitHub account (solo projects)

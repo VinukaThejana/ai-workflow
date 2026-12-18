@@ -50,7 +50,7 @@ impl TrackerBackend for GitHub {
 }
 
 /// `$AIWF_GITHUB_TOKEN`, else `gh auth token`'s output.
-fn token() -> Option<String> {
+pub(crate) fn token() -> Option<String> {
     if let Some(token) = std::env::var(TOKEN_ENV).ok().filter(|token| !token.trim().is_empty()) {
         return Some(token);
     }
@@ -219,7 +219,7 @@ fn text(value: &Value) -> String {
 }
 
 /// Percent-encodes everything but unreserved characters, for a label name in a URL path.
-fn encode_path_segment(text: &str) -> String {
+pub(crate) fn encode_path_segment(text: &str) -> String {
     text.bytes()
         .map(|byte| match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (byte as char).to_string(),

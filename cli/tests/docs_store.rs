@@ -458,3 +458,83 @@ fn the_workspace_doc_sends_kan_projects_to_pull_and_publish() {
     assert!(doc.contains("## Docs on the Kan board") && doc.contains("aiwf docs publish /ws/acme/.aiwf/guard.json"), "{doc}");
     assert!(!doc.contains("{{") && !doc.contains("## Docs repo git and PRs") && !doc.contains("docs PR"), "{doc}");
 }
+
+#[test]
+fn every_docs_store_and_tracker_combination_parses_inherits_hosts_and_inits_cleanly() {
+    use aiwf::schema::DocsStoreKind;
+
+    // 1. All 7 `aiwf init --docs-store <store>` scaffolds pass validation with 0 errors.
+    for store in [
+        DocsStoreKind::Git,
+        DocsStoreKind::Local,
+        DocsStoreKind::Kan,
+        DocsStoreKind::Jira,
+        DocsStoreKind::Confluence,
+        DocsStoreKind::Linear,
+        DocsStoreKind::GitHub,
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let docs = dir.path().join("docs");
+        aiwf::init::init_docs_folder(&docs, store).unwrap();
+        assert_eq!(docs.join(".github").exists(), store == DocsStoreKind::Git, "store={store:?}");
+        let issues: Vec<String> = validate_docs_repo(&docs).iter().map(ToString::to_string).collect();
+        assert_eq!(issues, Vec::<String>::new(), "store={store:?}");
+    }
+
+    // 2. Kan docs + Jira tracker: sandbox allows BOTH hosts!
+    let kan_jira = config_with(
+        "docs: { store: kan, site: https://kan.acme.com, board: d0cs00000001, lists: { architecture: A, prds: P, specs: S }, approvedLabel: Approved }\n",
+        "tracker: { kind: jira, site: acme.atlassian.net, project: AC, intakeProjects: [AC], issueTypes: { epic: Epic, task: Task, bug: Bug }, links: { blocks: Blocks, defect: Defect }, clarificationStatus: CLARIFICATION }\n",
+    )
+    .unwrap();
+    let (settings, _) = aiwf::settings::workspace_settings(&kan_jira, Path::new("/ws/acme"), Path::new("/docs/acme"), Path::new("/bin/aiwf")).unwrap();
+    let domains = settings["sandbox"]["network"]["allowedDomains"].as_array().unwrap();
+    assert_eq!(domains, &vec![serde_json::json!("acme.atlassian.net"), serde_json::json!("kan.acme.com")]);
+
+    // 3. Jira docs + Jira tracker: inherits site & project cleanly.
+    let both_jira = config_with(
+        "docs: { store: jira, approvedLabel: aiwf-approved }\n",
+        "tracker: { kind: jira, site: acme.atlassian.net, project: AC, intakeProjects: [AC], issueTypes: { epic: Epic, task: Task, bug: Bug }, links: { blocks: Blocks, defect: Defect }, clarificationStatus: CLARIFICATION }\n",
+    )
+    .unwrap();
+    assert_eq!(both_jira.docs.store(), DocsStoreKind::Jira);
+    assert_eq!(aiwf::docs_store::host(&both_jira).as_deref(), Some("acme.atlassian.net"));
+    assert_eq!(aiwf::docs_store::jira::project(&both_jira).map(|p| &**p), Some("AC"));
+
+    // 4. Confluence docs + Jira tracker: inherits Atlassian site.
+    let conf_jira = config_with(
+        "docs: { store: confluence, space: DOCS, approvedLabel: aiwf-approved }\n",
+        "tracker: { kind: jira, site: acme.atlassian.net, project: AC, intakeProjects: [AC], issueTypes: { epic: Epic, task: Task, bug: Bug }, links: { blocks: Blocks, defect: Defect }, clarificationStatus: CLARIFICATION }\n",
+    )
+    .unwrap();
+    assert_eq!(conf_jira.docs.store(), DocsStoreKind::Confluence);
+    assert_eq!(aiwf::docs_store::host(&conf_jira).as_deref(), Some("acme.atlassian.net"));
+
+    // 5. Linear docs + Linear tracker: inherits team.
+    let both_linear = config_with(
+        "docs: { store: linear, approvedLabel: aiwf-approved }\n",
+        "tracker: { kind: linear, team: ENG, clarificationState: Clarification }\n",
+    )
+    .unwrap();
+    assert_eq!(both_linear.docs.store(), DocsStoreKind::Linear);
+    assert_eq!(aiwf::docs_store::host(&both_linear).as_deref(), Some("api.linear.app"));
+    assert_eq!(aiwf::docs_store::linear::team(&both_linear).map(|t| &**t), Some("ENG"));
+
+    // 6. GitHub Issues docs + GitHub Issues tracker: inherits repo.
+    let both_gh = config_with(
+        "docs: { store: github, approvedLabel: aiwf-approved }\n",
+        "tracker: { kind: github, repo: acme/app, clarificationLabel: clarification }\n",
+    )
+    .unwrap();
+    assert_eq!(both_gh.docs.store(), DocsStoreKind::GitHub);
+    assert_eq!(aiwf::docs_store::host(&both_gh).as_deref(), Some("api.github.com"));
+    assert_eq!(aiwf::docs_store::github::repo(&both_gh).map(|r| &**r), Some("acme/app"));
+
+    // 7. All local: local docs + no tracker.
+    let all_local = config_with("docs: { store: local }\n", "tracker: { kind: none }\n").unwrap();
+    assert_eq!(all_local.docs.store(), DocsStoreKind::Local);
+    assert_eq!(aiwf::docs_store::host(&all_local), None);
+    let (local_settings, local_policy) = aiwf::settings::workspace_settings(&all_local, Path::new("/ws/acme"), Path::new("/docs/acme"), Path::new("/bin/aiwf")).unwrap();
+    assert_eq!(local_settings["sandbox"]["network"]["allowedDomains"], serde_json::json!([]));
+    assert_eq!(local_policy.docs_store, DocsStoreKind::Local);
+}

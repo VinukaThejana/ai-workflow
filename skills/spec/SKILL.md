@@ -24,7 +24,7 @@ Read these first and follow them throughout:
    - *Done when* the preflight passed and you know the hard rules and the layers.
 
 2. **Pick the PRD requirements.**
-   - Find the area PRD whose `sources:` lists `<KEY>`, or ask which one. {{#git}}It may be a draft amendment on this same branch: that's the default one-PR path.{{/git}}{{#kan}}It may be a draft amendment, not approved yet: that's the default path, and reviewers approve both in Kan.{{/kan}}
+   - Find the area PRD whose `sources:` lists `<KEY>`, or ask which one. {{#git}}It may be a draft amendment on this same branch: that's the default one-PR path.{{/git}}{{#remote}}It may be a draft amendment, not approved yet: that's the default path, and reviewers approve both in {{docs_store}}.{{/remote}}{{#local}}It may be a draft amendment, not approved yet: the engineer approves both before `/tickets`.{{/local}}
    - Read it in full, then agree with the engineer on the size (`lite` or `full`, from the tiers in `documents.md`) and the BRs this spec answers for.
    - **Check each BR:** if a PRD open question `blocks:` it, it can't be in scope until that question is answered.
    - Copy the template (step 5 fills it in) and pin the BRs now:
@@ -82,12 +82,15 @@ Read these first and follow them throughout:
    - When Open questions is empty and the engineer confirms the spec is ready, set `status: approved` on the spec (and on the PRD amendment if it's on this same branch and its open questions allow it), and re-run `aiwf validate "{{docs}}"` to confirm 0 errors.
    - Stage only the files this spec wrote, commit on the feature branch, write `{{workspace}}/.aiwf/pr.md` (`draft: true` since `/tickets` comes next, or `draft: false` if this PR stops at the spec), and run `aiwf docs pr {{workspace}}/.aiwf/guard.json`.
 {{/git}}
-{{#kan}}
-8. **Publish to Kan** following `documents.md` (**Kan docs board**):
-   - Leave `status: draft` on the spec and the PRD: reviewers approve them in Kan.
-   - Run `aiwf docs publish {{workspace}}/.aiwf/guard.json` (the engineer confirms it). It creates or updates the spec's card (and any PRD amendment's and evidence note's) as drafts, with a comment saying what changed.
+{{#remote}}
+8. **Publish to {{docs_store}}** following `documents.md` (**{{docs_heading}}**):
+   - Leave `status: draft` on the spec and the PRD: reviewers approve them in {{docs_store}}.
+   - Run `aiwf docs publish {{workspace}}/.aiwf/guard.json` (the engineer confirms it). It creates or updates the spec's {{docs_record}} (and any PRD amendment's and evidence note's) as drafts, with a comment saying what changed.
    - When Open questions is empty and the engineer confirms the spec is ready, say it's ready for approval: a reviewer approves the PRD first (or together), then the spec.
-{{/kan}}
+{{/remote}}
+{{#local}}
+8. **Approve (when ready):** when Open questions is empty and the engineer confirms the spec is ready, set `status: approved` on the spec (and on the PRD amendment if its open questions allow it) and re-run `aiwf validate "{{docs}}"`.
+{{/local}}
 
 9. **Update the tracker** following `tracker.md`'s status rules.
 
@@ -95,9 +98,12 @@ Read these first and follow them throughout:
 {{#git}}
    - which files changed, plus the branch, commit and **PR link**;
 {{/git}}
-{{#kan}}
-   - which files changed, and the cards published (keys and paths);
-{{/kan}}
+{{#remote}}
+   - which files changed, and the {{docs_record}}s published (keys and paths);
+{{/remote}}
+{{#local}}
+   - which files changed, and whether `status: approved` is set;
+{{/local}}
    - each layer touched, with its repo;
    - the open questions and their owners;
    - any warnings (`prdOverride`, deferred BRs);
@@ -107,6 +113,9 @@ Read these first and follow them throughout:
 {{#git}}
    - if approved, run `/tickets <KEY>` on the same branch (the PR updates in place and becomes ready for review once tickets pass validation).
 {{/git}}
-{{#kan}}
-   - once a reviewer has approved the PRD and the spec in Kan, run `aiwf docs pull {{workspace}}/.aiwf/guard.json`, then `/tickets <KEY>`.
-{{/kan}}
+{{#remote}}
+   - once a reviewer has approved the PRD and the spec in {{docs_store}}, run `aiwf docs pull {{workspace}}/.aiwf/guard.json`, then `/tickets <KEY>`.
+{{/remote}}
+{{#local}}
+   - if approved, run `/tickets <KEY>`.
+{{/local}}

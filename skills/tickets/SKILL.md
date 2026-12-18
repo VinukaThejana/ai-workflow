@@ -11,7 +11,7 @@ You turn one **approved** spec into ticket files at `specs/<KEY>-<slug>/tickets/
 - **one ticket per repo per layer**, each a single PR that can be built and tested on its own against the spec's contracts;
 - for a `full` spec, **one QA integration ticket** (`layer: qa`) covering every scenario. For a `lite` spec it's optional, and there are at most two other tickets.
 
-{{#git}}They usually go in the same PR as the spec.{{/git}}{{#kan}}They're written once the spec is approved in Kan, and published as sub-issues of its card.{{/kan}} A PM assigns them, and a developer reads **only their ticket**, so each one carries everything they need.
+{{#git}}They usually go in the same PR as the spec.{{/git}}{{#remote}}They're written once the spec is approved in {{docs_store}}, and published as {{docs_record}}s alongside it.{{/remote}}{{#local}}They're written once the spec is approved.{{/local}} A PM assigns them, and a developer reads **only their ticket**, so each one carries everything they need.
 
 Read these first and follow them throughout:
 - `{{workspace}}/.aiwf/reference/documents.md`: approval, ids, pins, preflight
@@ -23,9 +23,12 @@ Read these first and follow them throughout:
 {{#git}}
 1. **Check the gate.** Find the spec (`specs/<KEY>-*/spec.md`). It must have `status: approved` and an empty Open questions. On the same branch, that's the state it will merge in.
 {{/git}}
-{{#kan}}
-1. **Check the gate.** Run `aiwf docs pull {{workspace}}/.aiwf/guard.json`, then find the spec (`specs/<KEY>-*/spec.md`). It must have `status: approved` (set by the pull once a reviewer approved its card in Kan), an empty Open questions, and no approval error from `aiwf validate "{{docs}}"`.
-{{/kan}}
+{{#remote}}
+1. **Check the gate.** Run `aiwf docs pull {{workspace}}/.aiwf/guard.json`, then find the spec (`specs/<KEY>-*/spec.md`). It must have `status: approved` (set by the pull once a reviewer approved its {{docs_record}} in {{docs_store}}), an empty Open questions, and no approval error from `aiwf validate "{{docs}}"`.
+{{/remote}}
+{{#local}}
+1. **Check the gate.** Find the spec (`specs/<KEY>-*/spec.md`). It must have `status: approved` and an empty Open questions.
+{{/local}}
    - If it isn't approved, stop and tell the engineer.
    - Record `specHash` from `aiwf hash --docs "{{docs}}" spec <KEY>`.
    - *Done when* you have the `specHash` of an approved spec.
@@ -82,11 +85,14 @@ Read these first and follow them throughout:
    - Write `{{workspace}}/.aiwf/pr.md` (`draft: false`) summarizing the PRD/spec Decisions, hard-rule overrides, contract changes per layer, ticket split, and any `aiwf validate` warnings or drift notes.
    - Run `aiwf docs pr {{workspace}}/.aiwf/guard.json` so the PR is created (or updated and marked ready for review) automatically.
 {{/git}}
-{{#kan}}
-7. **Publish to Kan** following `documents.md` (**Kan docs board**):
-   - Run `aiwf docs publish {{workspace}}/.aiwf/guard.json` (the engineer confirms it). Each ticket file becomes a card, a sub-issue of the spec's card. A superseded ticket's card stays: ask the engineer to archive it in Kan.
+{{#remote}}
+7. **Publish to {{docs_store}}** following `documents.md` (**{{docs_heading}}**):
+   - Run `aiwf docs publish {{workspace}}/.aiwf/guard.json` (the engineer confirms it). Each ticket file becomes a {{docs_record}} in {{docs_store}}. A superseded ticket's {{docs_record}} stays: ask the engineer to archive or close it in {{docs_store}}.
    - Summarize for the reviewers, in the hand-off: the PRD/spec Decisions, hard-rule overrides, contract changes per layer, ticket split, and any `aiwf validate` warnings or drift notes.
-{{/kan}}
+{{/remote}}
+{{#local}}
+7. **Summarize** for the engineer: the PRD/spec Decisions, hard-rule overrides, contract changes per layer, ticket split, and any `aiwf validate` warnings or drift notes.
+{{/local}}
 
 8. **Hand off.** Tell the engineer:
    - the ticket table, with numbers, titles, repos and dependencies;
@@ -95,7 +101,10 @@ Read these first and follow them throughout:
 {{#git}}
    - the branch, commit and **PR link** (ready for review);
 {{/git}}
-{{#kan}}
-   - the ticket cards published (keys and paths);
-{{/kan}}
+{{#remote}}
+   - the ticket {{docs_record}}s published (keys and paths);
+{{/remote}}
+{{#local}}
+   - the ticket files written in `{{docs}}`;
+{{/local}}
    - the tracker steps, per `tracker.md`.

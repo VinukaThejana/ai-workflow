@@ -19,7 +19,7 @@ fn config(extra: &str) -> KanDocs {
     let config: WorkflowConfig = serde_norway::from_str(&yaml).unwrap();
     match config.docs {
         DocsConfig::Kan(kan) => kan,
-        DocsConfig::Git(_) => unreachable!(),
+        _ => unreachable!(),
     }
 }
 

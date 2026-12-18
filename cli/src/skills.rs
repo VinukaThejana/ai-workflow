@@ -79,8 +79,8 @@ pub const AGENTS: &[(&str, &str)] = &[("fresh-reviewer.md", include_str!("../../
 pub const TRACKER_OFF: &str = include_str!("../../skills/_reference/tracker-off.md");
 
 /// The placeholders skill files may use. Anything else in `{{…}}` is a bug (a test checks).
-/// Besides these, `{{#git}}…{{/git}}` and `{{#kan}}…{{/kan}}` keep their text only for that
-/// docs store ([`store_blocks`]).
+/// Besides these, `{{#git}}…{{/git}}`, `{{#local}}…{{/local}}` and `{{#remote}}…{{/remote}}`
+/// (and legacy `{{#kan}}…{{/kan}}`) keep their text only for that docs store ([`store_blocks`]).
 pub const PLACEHOLDERS: &[&str] = &[
     "{{project}}",
     "{{docs}}",
@@ -93,6 +93,11 @@ pub const PLACEHOLDERS: &[&str] = &[
     "{{key_example}}",
     "{{tracker_setup}}",
     "{{tracker_notes}}",
+    "{{docs_store}}",
+    "{{docs_record}}",
+    "{{docs_state_file}}",
+    "{{docs_heading}}",
+    "{{docs_workspace_heading}}",
 ];
 
 /// How the skills speak about the project's tracker, from its [`crate::tracker::TrackerBackend`].
@@ -153,27 +158,61 @@ pub struct SkillContext<'a> {
 }
 
 static GIT_BLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)\{\{#git\}\}\n?(.*?)\{\{/git\}\}\n?").expect("valid pattern"));
+static LOCAL_BLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)\{\{#local\}\}\n?(.*?)\{\{/local\}\}\n?").expect("valid pattern"));
+static REMOTE_BLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)\{\{#remote\}\}\n?(.*?)\{\{/remote\}\}\n?").expect("valid pattern"));
 static KAN_BLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)\{\{#kan\}\}\n?(.*?)\{\{/kan\}\}\n?").expect("valid pattern"));
 
-/// `template` with the `{{#git}}…{{/git}}` and `{{#kan}}…{{/kan}}` blocks of `store` kept and
-/// the others dropped. A marker alone on its line leaves no blank line behind, so text without
-/// markers, and a git project's skills, render exactly as before.
+fn docs_heading(store: DocsStoreKind) -> &'static str {
+    match store {
+        DocsStoreKind::Git => "Docs repo",
+        DocsStoreKind::Local => "Local docs folder",
+        DocsStoreKind::Kan => "Kan docs board",
+        DocsStoreKind::Jira => "Jira docs store",
+        DocsStoreKind::Confluence => "Confluence docs store",
+        DocsStoreKind::Linear => "Linear docs store",
+        DocsStoreKind::GitHub => "GitHub Issues docs store",
+    }
+}
+
+fn docs_workspace_heading(store: DocsStoreKind) -> &'static str {
+    match store {
+        DocsStoreKind::Git => "Docs repo git and PRs",
+        DocsStoreKind::Local => "Local docs folder",
+        DocsStoreKind::Kan => "Docs on the Kan board",
+        DocsStoreKind::Jira => "Docs in Jira",
+        DocsStoreKind::Confluence => "Docs in Confluence",
+        DocsStoreKind::Linear => "Docs in Linear",
+        DocsStoreKind::GitHub => "Docs in GitHub Issues",
+    }
+}
+
+/// `template` with the blocks for `store` (`{{#git}}`, `{{#local}}`, `{{#remote}}` / `{{#kan}}`)
+/// kept and the others dropped, plus the store's wording placeholders filled in. A marker alone
+/// on its line leaves no blank line behind, so text without markers, and a git project's skills,
+/// render exactly as before.
 pub fn store_blocks(template: &str, store: DocsStoreKind) -> String {
-    let (keep, drop) = match store {
-        DocsStoreKind::Git => (&*GIT_BLOCK, &*KAN_BLOCK),
-        DocsStoreKind::Kan => (&*KAN_BLOCK, &*GIT_BLOCK),
+    let apply = |text: &str, re: &Regex, keep: bool| {
+        if keep { re.replace_all(text, "$1").into_owned() } else { re.replace_all(text, "").into_owned() }
     };
-    let kept = keep.replace_all(template, "$1");
-    drop.replace_all(&kept, "").into_owned()
+    let text = apply(template, &GIT_BLOCK, store == DocsStoreKind::Git);
+    let text = apply(&text, &LOCAL_BLOCK, store == DocsStoreKind::Local);
+    let text = apply(&text, &REMOTE_BLOCK, store.is_remote());
+    let text = apply(&text, &KAN_BLOCK, store.is_remote());
+    let state_file = if store.is_remote() { format!("{}-docs-state.json", store.id()) } else { String::new() };
+    text.replace("{{docs_store}}", store.label())
+        .replace("{{docs_record}}", store.record_word())
+        .replace("{{docs_state_file}}", &state_file)
+        .replace("{{docs_heading}}", docs_heading(store))
+        .replace("{{docs_workspace_heading}}", docs_workspace_heading(store))
 }
 
 /// `{{sync_step}}` with the sandbox on: `aiwf docs sync` is in `sandbox.excludedCommands` and
 /// auto-approved by the guard, so the agent runs it directly without interrupting the engineer.
 /// Falls back to running `aiwf sync` outside the sandbox only if an org policy blocks it.
-const SYNC_BY_ENGINEER: &str = "Run `aiwf docs sync` yourself with your shell tool (alone, with nothing chained to it; it refreshes both the code clones and {{#git}}the docs repo's remote branches{{/git}}{{#kan}}the documents from the Kan board{{/kan}}):\n\n   ```\n   aiwf docs sync {{workspace}}/.aiwf/guard.json\n   ```\n\n   If an org-level sandbox policy blocks it, ask the engineer to run `aiwf sync \"{{docs}}\"` outside the sandbox (e.g. `! aiwf sync \"{{docs}}\"` in Claude Code, or in their terminal) and wait for its output.";
+const SYNC_BY_ENGINEER: &str = "Run `aiwf docs sync` yourself with your shell tool (alone, with nothing chained to it; it refreshes {{#git}}both the code clones and the docs repo's remote branches{{/git}}{{#local}}the read-only code clones{{/local}}{{#remote}}both the code clones and the documents from {{docs_store}}{{/remote}}):\n\n   ```\n   aiwf docs sync {{workspace}}/.aiwf/guard.json\n   ```\n\n   If an org-level sandbox policy blocks it, ask the engineer to run `aiwf sync \"{{docs}}\"` outside the sandbox (e.g. `! aiwf sync \"{{docs}}\"` in Claude Code, or in their terminal) and wait for its output.";
 
 /// `{{sync_step}}` with the sandbox off: the agent runs `aiwf docs sync` directly.
-const SYNC_BY_AGENT: &str = "Run `aiwf docs sync` yourself with your shell tool (it refreshes both the code clones and {{#git}}the docs repo's remote branches{{/git}}{{#kan}}the documents from the Kan board{{/kan}}):\n\n   ```\n   aiwf docs sync {{workspace}}/.aiwf/guard.json\n   ```";
+const SYNC_BY_AGENT: &str = "Run `aiwf docs sync` yourself with your shell tool (it refreshes {{#git}}both the code clones and the docs repo's remote branches{{/git}}{{#local}}the read-only code clones{{/local}}{{#remote}}both the code clones and the documents from {{docs_store}}{{/remote}}):\n\n   ```\n   aiwf docs sync {{workspace}}/.aiwf/guard.json\n   ```";
 
 impl SkillContext<'_> {
     /// `template` with every placeholder filled in.

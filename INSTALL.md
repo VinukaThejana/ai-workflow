@@ -13,11 +13,12 @@ Paths below use the standard layout: `~/projects/pandyt/workflow/<project>/docs`
 
 ## 0. Which case
 
-Ask the person one question: are they **joining** a project that already has a docs repo, or **starting** a new one?
-- **Joining:** also ask for the docs repo's SSH URL and the project's name, and whether the project lead has given them access to its repos.
+Ask the person one question (unless they already told you in their prompt): are they **joining** a project that already has a docs repo / `aiwf.yaml`, or **starting** a new one?
+- **Honor any platforms they already named.** If the person asked for a specific combination — e.g. *"Kan for docs and Jira for tickets"*, *"both on Kan"*, *"both on Jira"*, *"Confluence for docs and Jira for tickets"*, *"all GitHub"*, *"both on Linear"*, or *"all local"* — treat those choices as already made and confirm them in §2b instead of asking from scratch.
+- **Joining:** also ask for the docs repo's SSH URL (or their shared `aiwf.yaml` if docs live in Kan, Jira, Confluence, Linear, GitHub Issues or locally), the project's name, and whether the project lead has given them access to its repos.
 - **Starting:** the project's decisions come in §2b.
 
-- **Done when** you know the case, and for joining, the docs repo URL.
+- **Done when** you know the case, and for joining, where the docs repo / `aiwf.yaml` comes from.
 
 ## 1. The machine (once per person)
 
@@ -53,66 +54,112 @@ Ask the person one question: are they **joining** a project that already has a d
    If the first command prints nothing, no release is tagged yet: leave out `--tag <that tag>` to install the latest `main`, and tell the person. The build takes a few minutes. `CARGO_NET_GIT_FETCH_WITH_CLI` makes cargo use the person's own git and SSH key, which a private repo needs.
    - **Done when** `$SHELL -ilc 'aiwf --version'` prints a version.
 
-6. **Personal config, only if needed.** Most people need none. Write it with `aiwf init --user` (it lands at `~/.config/aiwf/config.yaml`), keep only what applies, and delete the rest:
-   - `remoteRewrites`: when they use an SSH host alias (step 2). Add one rewrite for the project's GitHub org, and one for `ssh://git@github.com/`, so `aiwf update` works.
-   - `jira.email`: only when the project's tracker is Jira. **Person:** they create an API token at https://id.atlassian.com/manage-profile/security/api-tokens and add `export AIWF_JIRA_TOKEN=…` to their shell profile.
-   - Other trackers need no personal config, only a token in the shell profile. **Person:** for Kan, an API key from Kan's settings as `export AIWF_KAN_TOKEN=…`; for Linear, a personal API key (Settings → Security & access) as `export AIWF_LINEAR_TOKEN=…`; for GitHub Issues, a token with access to the issues repo as `export AIWF_GITHUB_TOKEN=…` (outside the sandbox, `gh auth token` is used when it's unset).
-   - `workspaces`: when they want a workspace somewhere other than the shared default.
+6. **Personal config and credentials, only for the platforms this project uses.** Most people need only what matches their `docs.store` and `tracker.kind`. Mixed setups (e.g. Kan docs + Jira tickets) need the credentials for **both** platforms. Never write secrets into any file you create: **Person** exports tokens in their shell profile (`~/.zshrc` or `~/.bashrc`), in their own terminal window.
+
+   | Platform (as docs store, tracker, or both) | Personal config (`~/.config/aiwf/config.yaml`, via `aiwf init --user`) | Environment variable (**Person** adds to shell profile) |
+   |---|---|---|
+   | **Jira** | `jira: { email: you@company.com }` | `export AIWF_JIRA_TOKEN=…` (from https://id.atlassian.com/manage-profile/security/api-tokens) |
+   | **Confluence** (docs store) | `confluence: { email: … }` (optional if `jira.email` is already set) | `export AIWF_CONFLUENCE_TOKEN=…` (optional if `$AIWF_JIRA_TOKEN` is already set) |
+   | **Kan** | none | `export AIWF_KAN_TOKEN=…` (Kan → Settings → API keys) |
+   | **Linear** | none | `export AIWF_LINEAR_TOKEN=…` (Linear → Settings → Security & access → API keys) |
+   | **GitHub Issues** | none | `export AIWF_GITHUB_TOKEN=…` (outside the sandbox, `gh auth token` is used when unset) |
+   | **Git** (docs store) | `remoteRewrites` only if using an SSH host alias (step 2) | none (uses SSH key; `gh auth login` for automatic PRs) |
+   | **Local** (docs store) / **none** (tracker) | none | none |
+
+   Also add `workspaces:` to `~/.config/aiwf/config.yaml` only if they want a project's workspace somewhere other than the shared default.
    - **Done when** `aiwf doctor` shows no `fail` line.
 
 ## 2a. Joining a project
 
-1. **Clone the docs repo:**
-   ```sh
-   git clone <docs repo URL> ~/projects/pandyt/workflow/<project>/docs
-   cd ~/projects/pandyt/workflow/<project>/docs
-   ```
-   **Kan docs store** (the project lead says the documents are on a Kan board, and gives you its `aiwf.yaml`): there's nothing to clone. Put that file in `~/projects/pandyt/workflow/<project>/docs/aiwf.yaml` and `cd` there. **Person:** create a Kan API key (Kan's settings → API keys) and export it as `AIWF_KAN_TOKEN` in their shell profile, in their own terminal; never paste it into the chat. `aiwf sync` in step 3 pulls the documents.
-2. **Run `aiwf doctor`** there; inside a docs repo it checks the project too. Fix each `fail` and rerun:
+1. **Get the docs folder**, depending on the project's `docs.store`:
+   - **Git docs repo (`store: git`, the default):**
+     ```sh
+     git clone <docs repo URL> ~/projects/pandyt/workflow/<project>/docs
+     cd ~/projects/pandyt/workflow/<project>/docs
+     ```
+   - **Remote docs store (`store: kan | jira | confluence | linear | github`):** there's nothing to git-clone. Put the team's shared `aiwf.yaml` at `~/projects/pandyt/workflow/<project>/docs/aiwf.yaml` and `cd` there. Make sure the **Person** has set the store's (and tracker's) credentials from §1 step 6 in their own terminal; never paste tokens into chat. `aiwf sync` in step 3 pulls all documents automatically.
+   - **Local docs folder (`store: local`):** place the project's docs folder (containing `aiwf.yaml`) at `~/projects/pandyt/workflow/<project>/docs` and `cd` there.
+2. **Run `aiwf doctor`** there; inside a docs folder it checks the project too. Fix each `fail` and rerun:
    - "this project needs aiwf X or newer": run `aiwf update`.
    - bubblewrap or socat missing (Linux, sandbox on): **Person:** `sudo apt install bubblewrap socat` (or `dnf`/`pacman`).
    - a repo it can't reach: **Person:** ask the project lead for access, or add a rewrite (§1 step 6).
-   - "Kan docs: no Kan API key" or a missing docs list or label (Kan docs store): the token from step 1, or **Person:** ask the project lead to create the lists and labels it names on the board.
+   - missing token, missing email, or a missing board/list/label/project/space/team/repo for the docs store or tracker: fix the credential (§1 step 6) or **Person:** create the named lists/labels/space/project (or ask the project lead).
 
    Read every `warn` line to the person: they're true, and some need a decision.
    - **Done when** there are no `fail` lines.
-3. **Sync:** `aiwf sync`. It clones every repo into the workspace, indexes it, and installs the skills and safety settings. It ends by printing the workspace folder.
+3. **Sync:** `aiwf sync`. It clones every repo into the workspace, indexes it, pulls remote docs if `docs.store` is remote, and installs the skills and safety settings. It ends by printing the workspace folder.
    - **Done when** `aiwf sync` exits 0.
 4. **Hand off** (below).
 
 ## 2b. Starting a new project
 
-1. **Collect the decisions.** **Person:** confirm each one:
+Any **docs store** (`git`, `local`, `kan`, `jira`, `confluence`, `linear`, `github`) pairs with any **issue tracker** (`jira`, `kan`, `linear`, `github`, `none`).
+
+### Quick combination guide
+
+Match what the person asked for (or help them pick one):
+
+| What the person wants | `aiwf init` command | `docs:` block | `tracker:` block | Credentials needed |
+|---|---|---|---|---|
+| **Kan docs + Jira tickets** | `aiwf init --docs-store kan` | `store: kan`, `site` (required), `board`, `lists`, `approvedLabel` | `kind: jira`, `site`, `project`, … | `$AIWF_KAN_TOKEN` + `jira.email` + `$AIWF_JIRA_TOKEN` |
+| **Both on Kan** | `aiwf init --docs-store kan` | `store: kan`, `board`, `lists`, `approvedLabel` (`site` inherited from tracker) | `kind: kan`, `site`, `board`, `defaultList`, `clarificationList` | `$AIWF_KAN_TOKEN` |
+| **Both on Jira** | `aiwf init --docs-store jira` | `store: jira`, `approvedLabel` (`site` & `project` inherited from tracker; `scopeLabel: aiwf-doc` separates docs from sprint tickets) | `kind: jira`, `site`, `project`, … | `jira.email` + `$AIWF_JIRA_TOKEN` |
+| **Confluence docs + Jira tickets** | `aiwf init --docs-store confluence` | `store: confluence`, `space`, `approvedLabel` (`site` inherited from tracker) | `kind: jira`, `site`, `project`, … | `jira.email` + `$AIWF_JIRA_TOKEN` (reused for Confluence) |
+| **Both on Linear** | `aiwf init --docs-store linear` | `store: linear`, `approvedLabel` (`team` inherited from tracker) | `kind: linear`, `team`, `clarificationState` | `$AIWF_LINEAR_TOKEN` |
+| **All GitHub (Git PRs + GitHub Issues)** | `git init -b main && aiwf init` | `baseBranch: main` (GitHub repo + PRs) | `kind: github`, `repo`, `clarificationLabel` | GitHub SSH + `gh auth login` + `$AIWF_GITHUB_TOKEN` |
+| **All GitHub Issues (no docs git repo)** | `aiwf init --docs-store github` | `store: github`, `approvedLabel` (`repo` inherited from tracker) | `kind: github`, `repo`, `clarificationLabel` | `$AIWF_GITHUB_TOKEN` (or `gh auth login`) |
+| **All local (no external tools)** | `aiwf init --docs-store local` | `store: local` | `kind: none` | none (only SSH for code repos) |
+| **Local git + no tracker** | `git init -b main && aiwf init` (skip steps 6–7) | `baseBranch: main` | `kind: none` | none (only SSH for code repos) |
+| **Any other mix** | `aiwf init --docs-store <store>` | fill that store's template block | fill that tracker's block | combine both rows from §1 step 6 |
+
+### Steps
+
+1. **Collect the decisions.** **Person:** confirm each one (skip asking again for any choice they already gave you):
    - the project id (lowercase, e.g. `acme`);
    - every repo the agent may read, with its SSH remote and base branch;
    - the layers, i.e. the kinds of contract a spec defines (db, api, mobile…), and which repos each covers. Draft these from the repos' languages and roles, then confirm;
    - whether the workspace sandbox is on (`sandbox.enabled`). On Linux it needs bubblewrap and socat (**Person**, as in §2a step 2);
-   - which issue tracker the project uses (`tracker.kind`: `jira`, `kan`, `linear`, `github` or `none`), and its fields: the Jira site and project key, the Kan site, board id and list names, the Linear team key and state names, or the GitHub repo and clarification label;
-   - where the documents live (`docs.store`): a **git** docs repo on GitHub (the default: reviewed PRs approve), or a **Kan** board (no docs repo: a reviewer approves a card by applying a label). For git: the owner (an org such as `Edine-Services`, or their account) and the name (default `<project>-docs`). For Kan: the board's public id, the list names for the architecture map, PRDs, specs (and optionally tickets), and the approval and draft label names. **Person:** creates those lists and labels on the board.
+   - **issue tracker** (`tracker.kind`: `jira`, `kan`, `linear`, `github` or `none`) and its fields:
+     - `jira`: `site`, `project`, `intakeProjects`, `issueTypes { epic, task, bug }`, `links { blocks, defect }`, `clarificationStatus`
+     - `kan`: `site`, `board` (public id from `/boards/<id>`), `defaultList`, `clarificationList`
+     - `linear`: `team` (key, e.g. `ENG`), optional `defaultState`, `clarificationState`
+     - `github`: `repo` (`owner/name`), `clarificationLabel`
+     - `none`: no extra fields
+   - **docs store** (`docs.store`: `git`, `local`, `kan`, `jira`, `confluence`, `linear` or `github`) and its fields:
+     - `git` (default): `baseBranch` (usually `main`), plus whether to push to GitHub (owner & repo name, default `<project>-docs`) or keep it local-only.
+     - `local`: no extra fields (plain folder, no git, approval is `status: approved` directly in the file).
+     - `kan`: `site` (optional if `tracker.kind: kan`), `board`, `lists { architecture, prds, specs, tickets? }`, `approvedLabel`, optional `draftLabel`, optional `allowSelfApproval` (for solo projects). **Person:** creates those lists and labels on the Kan board.
+     - `jira`: `site` & `project` (both optional if tracker is Jira), optional `issueType` (default `Task`), optional `scopeLabel` (default `aiwf-doc`), `approvedLabel` (e.g. `aiwf-approved`), optional `draftLabel`, optional `allowSelfApproval`.
+     - `confluence`: `site` (optional if tracker is Jira), `space` (space key), optional `parentPageId`, `approvedLabel` (e.g. `aiwf-approved`), optional `draftLabel`, optional `allowSelfApproval`.
+     - `linear`: `team` (optional if `tracker.kind: linear`), optional `state`, optional `scopeLabel` (default `aiwf-doc`), `approvedLabel`, optional `draftLabel`, optional `allowSelfApproval`. **Person:** creates `scopeLabel`, `approvedLabel` and (if set) `draftLabel` in Linear.
+     - `github`: `repo` (optional if `tracker.kind: github`), optional `scopeLabel` (default `aiwf-doc`), `approvedLabel`, optional `draftLabel`, optional `allowSelfApproval`.
 
-   **Kan docs store:** skip steps 2, 5, 6 and 7 below. Instead:
-   ```sh
-   mkdir -p ~/projects/pandyt/workflow/<project>/docs && cd $_
-   aiwf init --docs-store kan
-   ```
-   That writes `aiwf.yaml` (with a `docs: { store: kan, … }` block to fill in), an `ARCHITECTURE.md` skeleton and the folders, and no git, CI or CODEOWNERS. Fill `aiwf.yaml` as in step 2, check that `AIWF_KAN_TOKEN` is set (§2a step 1), and run `aiwf doctor` until no line fails. After step 4, run `aiwf docs publish <workspace>/.aiwf/guard.json` to put the map on the board, and ask a reviewer to approve its card. Keep `aiwf.yaml` somewhere the team can get it (it isn't on the board).
-2. **Create the docs repo.** Ask before `git init`:
-   ```sh
-   mkdir -p ~/projects/pandyt/workflow/<project>/docs && cd $_
-   git init -b main
-   aiwf init
-   ```
-   `aiwf init` writes `aiwf.yaml`, an `ARCHITECTURE.md` skeleton, `prds/`, `specs/`, `architecture/`, `.github/CODEOWNERS` and the CI check, all from the templates built into `aiwf`. Fill `aiwf.yaml` with the step 1 decisions; its comments explain each field. The tracker examples stay commented out until you pick one; replace `kind: none` with the chosen block. The untouched template already passes `aiwf validate`, so validation alone doesn't prove you're done.
-   - **Done when** no `example` value is left outside the commented tracker examples, `aiwf validate` reports 0 errors, and `aiwf doctor` reaches every repo.
-3. **Sync,** as in §2a step 3.
+2. **Initialize the docs folder.**
+   - **If `docs.store: git`** (ask before `git init`):
+     ```sh
+     mkdir -p ~/projects/pandyt/workflow/<project>/docs && cd $_
+     git init -b main
+     aiwf init
+     ```
+   - **If `docs.store` is `local`, `kan`, `jira`, `confluence`, `linear` or `github`** (no `git init`, no `.github/` CI or CODEOWNERS):
+     ```sh
+     mkdir -p ~/projects/pandyt/workflow/<project>/docs && cd $_
+     aiwf init --docs-store <local|kan|jira|confluence|linear|github>
+     ```
+   Fill `aiwf.yaml` with the step 1 decisions; its comments explain every field. Replace `tracker: { kind: none }` with the chosen tracker block (or keep `kind: none`). Make sure the **Person** has set any required tokens/email (§1 step 6) in their own shell profile. The untouched template already passes `aiwf validate`, so validation alone doesn't prove you're done.
+   - **Done when** no `example` value is left outside commented examples, `aiwf validate` reports 0 errors, and `aiwf doctor` reports 0 `fail` lines (reaches every repo, the tracker, and the docs store).
+3. **Sync,** as in §2a step 3 (`aiwf sync`).
 4. **Write the architecture map.** Fill in the `ARCHITECTURE.md` skeleton, with detail in `architecture/<topic>.md`. Keep its seven `##` sections: the skills look them up by heading. Draft it from the code in the workspace, using CodeGraph (`codegraph explore -p <workspace>/<repo> "…"`: `-p` takes the clone's path). Cite each claim as `repo/path:line`, and record each repo's synced commit under `mappedAt:` in the header (from `<workspace>/.aiwf/state.json`).
    **Person:** they review every hard rule. They know facts the code doesn't show, such as which environment serves real customers.
    - **Done when** `aiwf citations` reports 0 errors, `aiwf validate` gives no `ARCHITECTURE.md` warning, and the person has approved the hard rules.
-5. **Commit.** Ask first, then commit everything on `main`.
-6. **Put it on GitHub.** Ask: "Should I create the GitHub repo `<owner>/<name>` for you, as a private repo, and push this commit?"
+5. **Publish or commit, depending on `docs.store`:**
+   - **If `docs.store: local`:** done — skip steps 6 and 7 and go straight to **Hand-off**.
+   - **If `docs.store` is remote (`kan`, `jira`, `confluence`, `linear`, `github`):** ask the person to confirm, then run `aiwf docs publish <workspace>/.aiwf/guard.json` to push `ARCHITECTURE.md` (and any `architecture/*.md`) to the remote store. Remind them to have a reviewer apply `approvedLabel` (or enable `allowSelfApproval: true` for solo work) and to share `aiwf.yaml` with teammates (it isn't stored remotely). Skip steps 6 and 7 and go to **Hand-off**.
+   - **If `docs.store: git`:** ask first, then commit everything on `main`. If the person wants a **local-only git** docs repo, skip steps 6 and 7 and go to **Hand-off**; otherwise continue to step 6.
+6. **Put it on GitHub (`docs.store: git` only).** Ask: "Should I create the GitHub repo `<owner>/<name>` for you, as a private repo, and push this commit?"
    - **Yes:** check `gh auth status`. If `gh` is missing, **Person:** install it (`brew install gh` on macOS; see https://cli.github.com for Linux). If it's logged out, **Person:** `gh auth login`, in their own terminal. Then follow `docs/docs-repo-setup.md` §1.
    - **No:** show them §1 of that page to do by hand, and wait until it's pushed.
-7. **Finish the GitHub setup:** `docs/docs-repo-setup.md` §2 to §4: the CI deploy key, CODEOWNERS teams, then branch protection. Ask before each command. If the person isn't an admin of ai-workflow, the deploy key's public half goes to Vinuka (**Person**). If GitHub refuses branch protection because of the plan, tell the person and move on.
+7. **Finish the GitHub setup (`docs.store: git` only):** `docs/docs-repo-setup.md` §2 to §4: the CI deploy key, CODEOWNERS teams, then branch protection. Ask before each command. If the person isn't an admin of ai-workflow, the deploy key's public half goes to Vinuka (**Person**). If GitHub refuses branch protection because of the plan, tell the person and move on.
    - **Done when** the CI check passes on GitHub (`gh workflow run docs-check --repo <owner>/<name>`, then `gh run watch`), and protection is on or the person knows why not.
 8. **Hand off** (below).
 

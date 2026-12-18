@@ -100,7 +100,7 @@ fn check_project(docs: &Path, user: &UserConfig, user_config_path: &Path) -> Vec
     checks.push(check_workspace(&config, user, docs));
     checks.extend(check_hook_binary(&config, user));
     checks.push(check_tracker(&config, user));
-    checks.extend(check_docs_store(&config, docs));
+    checks.extend(check_docs_store(&config, user, docs));
     if config.sandbox.enabled {
         checks.extend(sandbox_tools(Status::Fail).into_iter().filter(|check| check.status == Status::Fail));
     } else {
@@ -141,8 +141,8 @@ fn check_docs_files(config: &WorkflowConfig, docs: &Path) -> Vec<Check> {
             "no ARCHITECTURE.md: the skills read it before every investigation. `aiwf init` writes a skeleton to fill in",
         ));
     }
-    if config.docs.kan().is_some() {
-        // No git, CI or CODEOWNERS: the Kan board and its approval label do their job.
+    if config.docs.store() != crate::schema::DocsStoreKind::Git {
+        // No git, CI or CODEOWNERS: either local-only or a remote docs store handles approval.
         return checks;
     }
     let ci = init::scaffold(".github/workflows/docs-check.yml");
@@ -206,36 +206,54 @@ pub fn check_tracker(config: &WorkflowConfig, user: &UserConfig) -> Check {
     }
 }
 
-/// With `docs.store: kan`: the token, the docs board, every configured list and both labels,
-/// naming each missing one; and whether the docs folder was ever pulled. Nothing for git.
-pub fn check_docs_store(config: &WorkflowConfig, docs: &Path) -> Vec<Check> {
-    use crate::docs_store::kan;
-    if config.docs.kan().is_none() {
-        return Vec::new();
+/// Checks the configured docs store (`local`, `kan`, `jira`, `confluence`, `linear` or `github`).
+/// Nothing extra for `git`, whose CI check is already checked above.
+pub fn check_docs_store(config: &WorkflowConfig, user: &UserConfig, docs: &Path) -> Vec<Check> {
+    let store = config.docs.store();
+    match store {
+        crate::schema::DocsStoreKind::Git => Vec::new(),
+        crate::schema::DocsStoreKind::Local => vec![Check::new(
+            Status::Ok,
+            "docs store: local folder (no git or remote sync; approval is status: approved in-tree)",
+        )],
+        _ => remote_docs_checks(store, crate::docs_store::connect(config, user), docs),
     }
-    kan_docs_checks(kan::connect(config), docs)
 }
 
-/// The checks of [`check_docs_store`] for `client` (or why there's none): the board, then
-/// whether `docs` has been pulled.
-pub fn kan_docs_checks(client: anyhow::Result<crate::docs_store::kan::KanDocsClient>, docs: &Path) -> Vec<Check> {
-    use crate::docs_store::{State, kan};
+/// The checks of [`check_docs_store`] for any remote docs store `client` (or why there's none):
+/// credentials + remote container, then whether `docs` has been pulled.
+pub fn remote_docs_checks(
+    store: crate::schema::DocsStoreKind,
+    client: anyhow::Result<Box<dyn crate::docs_store::DocsBackend>>,
+    docs: &Path,
+) -> Vec<Check> {
+    use crate::docs_store::State;
+    let label = store.label();
     let mut checks = vec![match client {
-        Err(error) => Check::new(Status::Fail, format!("Kan docs: {error:#}. Needed to pull and publish the documents")),
+        Err(error) => Check::new(Status::Fail, format!("{label} docs: {error:#}. Needed to pull and publish the documents")),
         Ok(client) => match client.doctor() {
-            Ok(description) => Check::new(Status::Ok, format!("Kan docs: {description}")),
-            Err(error) => Check::new(Status::Fail, format!("Kan docs: {error:#}")),
+            Ok(description) => Check::new(Status::Ok, format!("{label} docs: {description}")),
+            Err(error) => Check::new(Status::Fail, format!("{label} docs: {error:#}")),
         },
     }];
-    match State::load(docs, kan::STORE_ID) {
+    match State::load(docs, store.id()) {
         Ok(state) if state.docs.is_empty() => checks.push(Check::new(
             Status::Warn,
-            format!("the docs folder has never been pulled from Kan: run `aiwf sync {}`", docs.display()),
+            format!("the docs folder has never been pulled from {label}: run `aiwf sync {}`", docs.display()),
         )),
-        Ok(state) => checks.push(Check::new(Status::Ok, format!("Kan docs: {} document(s) synced", state.docs.len()))),
-        Err(error) => checks.push(Check::new(Status::Fail, format!("Kan docs: {error:#}"))),
+        Ok(state) => checks.push(Check::new(Status::Ok, format!("{label} docs: {} document(s) synced", state.docs.len()))),
+        Err(error) => checks.push(Check::new(Status::Fail, format!("{label} docs: {error:#}"))),
     }
     checks
+}
+
+/// Convenience wrapper for `KanDocsClient` (kept for callers/tests).
+pub fn kan_docs_checks(client: anyhow::Result<crate::docs_store::kan::KanDocsClient>, docs: &Path) -> Vec<Check> {
+    remote_docs_checks(
+        crate::schema::DocsStoreKind::Kan,
+        client.map(|client| Box::new(client) as Box<dyn crate::docs_store::DocsBackend>),
+        docs,
+    )
 }
 
 /// Every repo's base branch must be reachable with this person's URL (after rewrites). Repos that

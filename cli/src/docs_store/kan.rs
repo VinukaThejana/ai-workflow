@@ -185,6 +185,10 @@ impl DocsBackend for KanDocsClient {
         &self.config.approved_label
     }
 
+    fn doctor(&self) -> Result<String> {
+        Self::doctor(self)
+    }
+
     fn list(&self) -> Result<Vec<RemoteDoc>> {
         let board = self.board()?;
         let collections = [Collection::Architecture, Collection::Prds, Collection::Specs, Collection::Tickets];

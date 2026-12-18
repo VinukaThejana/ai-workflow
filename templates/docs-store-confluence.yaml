@@ -1,0 +1,13 @@
+# The documents live as pages in a Confluence Cloud space, one page per file, and this folder is
+# their local working copy: `aiwf docs pull` writes them here and `aiwf docs publish` sends edits
+# back. No git. "Approved" means a reviewer applied `approvedLabel` to the page in Confluence.
+# Each person needs `confluence.email` (or `jira.email`) in ~/.config/aiwf/config.yaml and an API
+# token in $AIWF_CONFLUENCE_TOKEN (or $AIWF_JIRA_TOKEN). Share this aiwf.yaml with the team.
+docs:
+  store: confluence
+  site: example.atlassian.net     # your Atlassian site; leave out when tracker.kind is jira
+  space: DOCS                     # Confluence space key
+  # parentPageId: "123456789"     # optional: parent page id under which doc pages are created
+  approvedLabel: aiwf-approved    # the page label a reviewer applies to approve a document
+  draftLabel: aiwf-draft          # optional: the page label aiwf puts on every page it writes
+  # allowSelfApproval: true       # count approvals made with your own Atlassian account (solo projects)

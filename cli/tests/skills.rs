@@ -209,4 +209,29 @@ fn each_docs_store_renders_only_its_own_workflow() {
         assert!(kan_all.contains(kan_only), "kan mode lacks {kan_only:?}");
         assert!(!git_all.contains(kan_only), "git mode says {kan_only:?}");
     }
+
+    // All other remote stores and local render cleanly with no leftover placeholders or wrong-store wording.
+    use aiwf::schema::DocsStoreKind;
+    for (store, heading) in [
+        (DocsStoreKind::Jira, "## Jira docs store"),
+        (DocsStoreKind::Confluence, "## Confluence docs store"),
+        (DocsStoreKind::Linear, "## Linear docs store"),
+        (DocsStoreKind::GitHub, "## GitHub Issues docs store"),
+        (DocsStoreKind::Local, "## Local docs folder"),
+    ] {
+        let ctx = SkillContext { docs_store: store, ..context(ws) };
+        let mut all = String::new();
+        for (file, contents) in files() {
+            let rendered = ctx.render(contents);
+            assert!(!rendered.contains("{{"), "{file}: unfilled placeholder in {store:?} mode");
+            for git_only in ["aiwf docs pr ", "pr.md", "git -C \"/docs/acme\"", "origin/main", "docs PR"] {
+                assert!(!rendered.contains(git_only), "{file}: {store:?} mode still says {git_only:?}");
+            }
+            if store == DocsStoreKind::Local {
+                assert!(!rendered.contains("aiwf docs publish"), "{file}: local mode shouldn't say publish");
+            }
+            all.push_str(&rendered);
+        }
+        assert!(all.contains(heading), "{store:?} mode lacks {heading:?}");
+    }
 }

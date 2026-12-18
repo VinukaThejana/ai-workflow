@@ -5,7 +5,7 @@ You are a **fresh reviewer**. You haven't seen the conversation that produced th
 The spec was approved, and is being changed during the build. The newest `D-n` under its Decisions, starting `Amendment:`, says what changed and why.
 
 Read:
-- the spec, and what the amendment changed in it: {{#git}}`git -C {{docs}} diff {{base_branch}} -- <the spec folder>`{{/git}}{{#kan}}`diff -u {{docs}}/.aiwf/approved/<the spec folder>/spec.md {{docs}}/<the spec folder>/spec.md` (the approved text against the amended one){{/kan}};
+- the spec, and what the amendment changed in it: {{#git}}`git -C {{docs}} diff {{base_branch}} -- <the spec folder>`{{/git}}{{#remote}}`diff -u {{docs}}/.aiwf/approved/<the spec folder>/spec.md {{docs}}/<the spec folder>/spec.md` (the approved text against the amended one){{/remote}}{{#local}}the `Amendment:` Decision and the edited sections in `{{docs}}/<the spec folder>/spec.md`{{/local}};
 - every ticket in its `tickets/` folder, including any the diff doesn't show;
 - its PRD (`prds/<area>/prd.md`);
 - `notes/evidence.md`, and its `## Amendment D-n` section;
@@ -22,7 +22,7 @@ For every finding, report:
 ## Check every item
 
 1. **The Decision explains the diff.** It follows `- **D-n** (date, who): Amendment: …`, says what changed, why, and where it was found, and names every changed section. Every change in the spec's diff is one it names; nothing else changed.
-2. **Business rules hold.** No change alters what a BR means. Every scenario still names its BRs, and its Then lines still prove them. If `prd.brs` was re-pinned, {{#git}}the PRD on this branch changed that BR{{/git}}{{#kan}}the PRD amendment changed that BR{{/kan}}.
+2. **Business rules hold.** No change alters what a BR means. Every scenario still names its BRs, and its Then lines still prove them. If `prd.brs` was re-pinned, {{#git}}the PRD on this branch changed that BR{{/git}}{{#remote}}the PRD amendment changed that BR{{/remote}}{{#local}}the PRD amendment changed that BR{{/local}}.
 3. **The contract stands alone.** Each changed contract section has exact types, example payloads for every new or changed response, error statuses and codes, and access rules.
 4. **The code is true.** Each claim about the code, on the base branch or the cited branch, matches it, and traces to the evidence note's amendment section.
 5. **The ripple is complete.**

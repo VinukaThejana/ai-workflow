@@ -83,12 +83,22 @@ pub fn workflow_template_for(store: DocsStoreKind) -> String {
 
 /// The `docs:` block of `aiwf.yaml`, per store.
 const DOCS_BLOCK_GIT: &str = include_str!("../../templates/docs-store-git.yaml");
+const DOCS_BLOCK_LOCAL: &str = include_str!("../../templates/docs-store-local.yaml");
 const DOCS_BLOCK_KAN: &str = include_str!("../../templates/docs-store-kan.yaml");
+const DOCS_BLOCK_JIRA: &str = include_str!("../../templates/docs-store-jira.yaml");
+const DOCS_BLOCK_CONFLUENCE: &str = include_str!("../../templates/docs-store-confluence.yaml");
+const DOCS_BLOCK_LINEAR: &str = include_str!("../../templates/docs-store-linear.yaml");
+const DOCS_BLOCK_GITHUB: &str = include_str!("../../templates/docs-store-github.yaml");
 
 fn render(template: &str, store: DocsStoreKind) -> String {
     let docs_block = match store {
         DocsStoreKind::Git => DOCS_BLOCK_GIT,
+        DocsStoreKind::Local => DOCS_BLOCK_LOCAL,
         DocsStoreKind::Kan => DOCS_BLOCK_KAN,
+        DocsStoreKind::Jira => DOCS_BLOCK_JIRA,
+        DocsStoreKind::Confluence => DOCS_BLOCK_CONFLUENCE,
+        DocsStoreKind::Linear => DOCS_BLOCK_LINEAR,
+        DocsStoreKind::GitHub => DOCS_BLOCK_GITHUB,
     };
     template
         .replace("{{aiwf_version}}", &Version::current().to_string())

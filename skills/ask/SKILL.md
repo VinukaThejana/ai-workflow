@@ -49,11 +49,15 @@ Answer only from these: the code in the workspace clones (any branch), their git
    - Commit the map edit, write `{{workspace}}/.aiwf/pr.md` (`title: "Docs: <what was corrected>"`, `draft: false`), run `aiwf docs pr {{workspace}}/.aiwf/guard.json`, and share the PR link.
    - *Done when* the map PR is opened, or the engineer declined, or nothing in it was wrong or missing.
 {{/git}}
-{{#kan}}
-   - Run `aiwf docs pull {{workspace}}/.aiwf/guard.json` first, so the edit starts from the board's current text.
+{{#remote}}
+   - Run `aiwf docs pull {{workspace}}/.aiwf/guard.json` first, so the edit starts from {{docs_store}}'s current text.
    - Apply the edit, run `aiwf citations --docs "{{docs}}" "{{docs}}/ARCHITECTURE.md"` (plus any `architecture/` file you edited) and `aiwf validate "{{docs}}"`, and fix every error.
-   - Run `aiwf docs publish {{workspace}}/.aiwf/guard.json` (the engineer confirms it) and share the card's key.
+   - Run `aiwf docs publish {{workspace}}/.aiwf/guard.json` (the engineer confirms it) and share the {{docs_record}}'s key.
    - *Done when* the map edit is published, or the engineer declined, or nothing in it was wrong or missing.
-{{/kan}}
+{{/remote}}
+{{#local}}
+   - Apply the edit, run `aiwf citations --docs "{{docs}}" "{{docs}}/ARCHITECTURE.md"` (plus any `architecture/` file you edited) and `aiwf validate "{{docs}}"`, and fix every error.
+   - *Done when* the map edit is saved and validated, or the engineer declined, or nothing in it was wrong or missing.
+{{/local}}
 
 Follow-up questions repeat steps 2–5; skip the sync.

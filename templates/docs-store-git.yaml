@@ -1,5 +1,5 @@
 # This docs repo. "Approved" means merged into this branch: /spec builds only on PRDs there,
-# and /tickets only on specs there. (To keep the documents on a Kan board instead of in git,
-# start with `aiwf init --docs-store kan`.)
+# and /tickets only on specs there. (Other stores: `aiwf init --docs-store local | kan | jira |
+# confluence | linear | github`.)
 docs:
   baseBranch: main
