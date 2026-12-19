@@ -7,7 +7,8 @@
 //! - `aiwf sync <docs-repo>`: [`sync`], [`settings`] and [`skills`]
 //! - `aiwf guard <policy>`: [`guard`], run by Claude Code as a PreToolUse hook
 //! - `aiwf docs <sync|fetch|pull|push|publish|pr|pr-view> <policy>`: [`docs`] (git) and
-//!   [`docs_store`] (Kan), workspace sync and the docs store's remote commands
+//!   [`docs_store`] (Kan cards or documents, Jira, Confluence, Linear, GitHub Issues), workspace
+//!   sync and the docs store's remote commands
 //! - `aiwf repo add …`: [`repo`], safely adds a repo to `aiwf.yaml` and syncs the workspace
 //! - `aiwf doctor [docs-repo]`: [`doctor`]
 //! - `aiwf citations [files]`: [`citations`], cited `repo/path:line` exist in the clones

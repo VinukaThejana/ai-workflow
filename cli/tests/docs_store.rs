@@ -2,7 +2,7 @@
 //! publish, conflicts, and approval enforced without git.
 
 use aiwf::docs_store::local::Collection;
-use aiwf::docs_store::{DocsBackend, NewDoc, RemoteDoc, State, publish, pull, status};
+use aiwf::docs_store::{DocsBackend, NewDoc, RemoteDoc, Revision, Saved, State, publish, pull, status};
 use aiwf::hashes::spec_hash;
 use aiwf::validate::validate_docs_repo;
 use anyhow::Result;
@@ -48,7 +48,7 @@ impl Fake {
 
     fn doc(id: &str, card: &Card) -> RemoteDoc {
         let number = id.trim_start_matches("card").trim_start_matches('0');
-        RemoteDoc { id: id.into(), key: format!("BET-{number}"), title: card.title.clone(), body: card.body.clone(), approved: card.approved }
+        RemoteDoc { id: id.into(), key: format!("BET-{number}"), title: card.title.clone(), body: card.body.clone(), approved: card.approved, revision: None }
     }
 }
 
@@ -68,7 +68,7 @@ impl DocsBackend for Fake {
     fn fetch(&self, id: &str) -> Result<Option<RemoteDoc>> {
         Ok(self.cards.borrow().get(id).map(|card| Self::doc(id, card)))
     }
-    fn create(&self, doc: &NewDoc<'_>) -> Result<String> {
+    fn create(&self, doc: &NewDoc<'_>) -> Result<Saved> {
         let id = self.add(doc.body, false);
         self.edit(&id, |card| {
             card.title = doc.title.into();
@@ -76,14 +76,14 @@ impl DocsBackend for Fake {
             card.parent = doc.parent.map(Into::into);
             card.collection = Some(doc.collection);
         });
-        Ok(id)
+        Ok(Saved { id, revision: None })
     }
-    fn update(&self, id: &str, title: &str, body: &str) -> Result<()> {
+    fn update(&self, id: &str, _base_version: Option<u64>, title: &str, body: &str) -> Result<Option<Revision>> {
         self.edit(id, |card| {
             card.title = title.into();
             card.body = body.into();
         });
-        Ok(())
+        Ok(None)
     }
     fn mark_draft(&self, doc: &RemoteDoc) -> Result<()> {
         self.edit(&doc.id, |card| {
@@ -404,7 +404,7 @@ fn the_docs_block_is_git_unless_it_says_kan_and_each_store_refuses_the_others_fi
 
     for (docs, tracker, error) in [
         (KAN_DOCS, "", "docs.site is required with `store: kan` unless `tracker.kind` is `kan`"),
-        ("docs: { baseBranch: main, board: d0cs00000001 }\n", "", "`board` is only for `store: kan`"),
+        ("docs: { baseBranch: main, board: d0cs00000001 }\n", "", "`board` is only for `store: kan or kan-documents`"),
         (&KAN_DOCS.replace("store: kan,", "store: kan, baseBranch: main,"), KAN_TRACKER, "baseBranch"),
         (&KAN_DOCS.replace(", approvedLabel: Approved", ""), KAN_TRACKER, "approvedLabel"),
         ("docs: { store: notion }\n", "", "unknown variant `notion`"),
@@ -463,11 +463,12 @@ fn the_workspace_doc_sends_kan_projects_to_pull_and_publish() {
 fn every_docs_store_and_tracker_combination_parses_inherits_hosts_and_inits_cleanly() {
     use aiwf::schema::DocsStoreKind;
 
-    // 1. All 7 `aiwf init --docs-store <store>` scaffolds pass validation with 0 errors.
+    // 1. All 8 `aiwf init --docs-store <store>` scaffolds pass validation with 0 errors.
     for store in [
         DocsStoreKind::Git,
         DocsStoreKind::Local,
         DocsStoreKind::Kan,
+        DocsStoreKind::KanDocuments,
         DocsStoreKind::Jira,
         DocsStoreKind::Confluence,
         DocsStoreKind::Linear,

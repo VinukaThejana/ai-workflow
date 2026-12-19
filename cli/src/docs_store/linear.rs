@@ -6,7 +6,7 @@
 //! created as sub-issues of their spec's issue. Linear descriptions are native Markdown, so the
 //! hidden `<!-- aiwf:path=… -->` marker round-trips directly.
 
-use super::{DocsBackend, NewDoc, RemoteDoc};
+use super::{DocsBackend, NewDoc, RemoteDoc, Revision, Saved};
 use crate::schema::{LinearDocs, TeamKey, Tracker, WorkflowConfig};
 use crate::tracker::http::Http;
 use crate::tracker::linear::{ENDPOINT, TOKEN_ENV};
@@ -151,6 +151,7 @@ impl LinearDocsClient {
             title: text(&issue["title"]),
             body: text(&issue["description"]),
             approved,
+            revision: None,
         }
     }
 
@@ -235,7 +236,7 @@ impl DocsBackend for LinearDocsClient {
         Ok(Some(self.remote_doc(issue)))
     }
 
-    fn create(&self, doc: &NewDoc<'_>) -> Result<String> {
+    fn create(&self, doc: &NewDoc<'_>) -> Result<Saved> {
         let team = self.team()?;
         let mut label_ids = vec![self.label_id(self.scope_label(), "scopeLabel")?];
         if let Some(draft) = &self.config.draft_label {
@@ -258,15 +259,17 @@ impl DocsBackend for LinearDocsClient {
             json!({ "input": input }),
         )?;
         succeeded(&data["issueCreate"], "create the doc issue")?;
-        data["issueCreate"]["issue"]["id"].as_str().map(ToOwned::to_owned).context("Linear didn't return the new issue's id")
+        let id = data["issueCreate"]["issue"]["id"].as_str().context("Linear didn't return the new issue's id")?.to_owned();
+        Ok(Saved { id, revision: None })
     }
 
-    fn update(&self, id: &str, title: &str, body: &str) -> Result<()> {
+    fn update(&self, id: &str, _base_version: Option<u64>, title: &str, body: &str) -> Result<Option<Revision>> {
         let data = self.graphql(
             "mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }",
             json!({ "id": id, "input": { "title": title, "description": body } }),
         )?;
-        succeeded(&data["issueUpdate"], "update the doc issue")
+        succeeded(&data["issueUpdate"], "update the doc issue")?;
+        Ok(None)
     }
 
     fn mark_draft(&self, doc: &RemoteDoc) -> Result<()> {

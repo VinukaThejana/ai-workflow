@@ -65,7 +65,7 @@ fn create_posts_a_placeholder_then_patches_a_description_over_kans_create_limit(
     let kan = client(&server);
     let doc = |body| NewDoc { path: "specs/BET-2-boost/spec.md", collection: Collection::Specs, title: "Spec · BET-2 · Boost", body, parent: None };
 
-    assert_eq!(kan.create(&doc("short")).unwrap(), CARD);
+    assert_eq!(kan.create(&doc("short")).unwrap().id, CARD);
     let post = &server.requests()[1];
     assert_eq!(
         post.json(),
@@ -98,7 +98,7 @@ fn marking_a_draft_withdraws_the_approval_label_and_adds_the_draft_label() {
         route("DELETE", &format!("/cards/{CARD}/labels/lbl00approve"), 200, json!({})),
         route("PUT", &format!("/cards/{CARD}/labels/lbl0000draft"), 200, json!({})),
     ]);
-    let doc = RemoteDoc { id: CARD.into(), key: "BET-3".into(), title: "t".into(), body: "b".into(), approved: true };
+    let doc = RemoteDoc { id: CARD.into(), key: "BET-3".into(), title: "t".into(), body: "b".into(), approved: true, revision: None };
     client(&server).mark_draft(&doc).unwrap();
     assert_eq!(
         server.calls()[1..],
@@ -114,7 +114,7 @@ fn an_approval_label_applied_with_aiwfs_own_account_is_a_problem() {
             { "type": "card.updated.label.added", "user": { "id": "u-agent" }, "label": { "publicId": "lbl0000draft", "name": "Draft" } },
         ] })
     };
-    let doc = RemoteDoc { id: CARD.into(), key: "BET-3".into(), title: "t".into(), body: "b".into(), approved: true };
+    let doc = RemoteDoc { id: CARD.into(), key: "BET-3".into(), title: "t".into(), body: "b".into(), approved: true, revision: None };
 
     let server = MockServer::start(vec![route("GET", "/users/me", 200, me()), route("GET", &format!("/cards/{CARD}/activities"), 200, activities("u-agent"))]);
     let problem = client(&server).approval_problem(&doc).unwrap().unwrap();

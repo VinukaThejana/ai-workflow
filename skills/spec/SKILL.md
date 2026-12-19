@@ -85,7 +85,7 @@ Read these first and follow them throughout:
 {{#remote}}
 8. **Publish to {{docs_store}}** following `documents.md` (**{{docs_heading}}**):
    - Leave `status: draft` on the spec and the PRD: reviewers approve them in {{docs_store}}.
-   - Run `aiwf docs publish {{workspace}}/.aiwf/guard.json` (the engineer confirms it). It creates or updates the spec's {{docs_record}} (and any PRD amendment's and evidence note's) as drafts, with a comment saying what changed.
+   - Run `aiwf docs publish {{workspace}}/.aiwf/guard.json` (the engineer confirms it). It creates or updates the spec's {{docs_record}} (and any PRD amendment's and evidence note's) as drafts, {{docs_change_note}}.
    - When Open questions is empty and the engineer confirms the spec is ready, say it's ready for approval: a reviewer approves the PRD first (or together), then the spec.
 {{/remote}}
 {{#local}}

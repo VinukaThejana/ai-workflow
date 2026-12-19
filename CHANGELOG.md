@@ -2,6 +2,21 @@
 
 Each release is a `vX.Y.Z` tag. `aiwf update` installs the newest one; then run `aiwf sync` in each docs repo, so its workspace gets the new skills. A **Breaking** entry says exactly what to change in a docs repo; raise its `aiwf:` line in the same PR.
 
+## 0.9.0 (2026-12-19)
+
+Added:
+- **Kan Project Documents docs store** (`docs.store: kan-documents`): each document is a native, versioned Kan Project Document on a board, with Kan's revision history, line-by-line diffs and restore. Fields: `board`, `site` (optional when `tracker.kind` is `kan`), optional `allowSelfApproval`. Token: `$AIWF_KAN_TOKEN`. No lists or labels. Projects using it should raise their `aiwf:` line to `"0.9.0"`.
+  - **Mapping:** one document per file, found by its hidden `<!-- aiwf:path=… -->` marker (or the public id recorded at the last sync), never by slug. Slugs are derived from the path and always valid for Kan: `architecture`, `architecture-<name>`, `prd-<area>`, `spec-<folder>`, `ticket-<folder>-<file>`. Any other path, or a name the readable form would change, gets 8 hex characters of the path's SHA-256 appended. Titles are as for the other stores (`PRD · Billing`). Bodies go up whole, with no create-limit workaround.
+  - **Pull** records each document's public id, Kan `version` and `contentHash` in `.aiwf/kan-documents-docs-state.json`, alongside the approved hash. It never overwrites local edits, and conflicts go to `.aiwf/remote/` as for every remote store.
+  - **Publish** validates first, then sends `baseVersion` on every update: the version last pulled, so Kan refuses a save made since and aiwf reports a `conflict`; with `--force`, the version just read. It creates new documents with `POST /projects/{board}/documents`. When the tracker is Kan on the same instance, it links a spec's document to its `key:` card and a ticket's to its `issueKey` card. Linking is idempotent, and a `DRAFT-n` key or a missing card is only a note.
+  - **Approval:** a reviewer edits a PRD or spec in Kan and saves it with `status: approved`. The pull walks the document's revisions back to the one that set it. Every revision in that span must be saved by someone other than the token's owner, matched by display name or email, since that's all Kan's revisions say. A deleted or unnamed saver never approves, and a self-saved approval comes down as `status: draft` with a note. `publish` always writes `status: draft`, and `aiwf validate` still rejects a hand-set `status: approved` the last pull didn't record. Architecture documents have no `status:` and need no approval.
+  - `aiwf init --docs-store kan-documents` scaffolds the folder. `aiwf doctor` checks the token (`/users/me`), the board, and that the instance serves Project Documents. The sandbox reaches the Kan host, `.aiwf/` stays write-locked, and the guard approves `pull`/`fetch`/`sync` but asks before `publish`. Skills and workspace instructions describe frontmatter approval and Kan revisions, not labels.
+
+Changed:
+- The remote docs engine passes a record's revision through: `DocsBackend::create` returns the new record's id and revision, `update` takes the base version, and a store's version conflict (`docs_store::Stale`) is a `conflict` line. A new `DocsBackend::link` hook links published documents to work items. Existing stores ignore all three, and their state files are unchanged.
+
+Compatibility: existing projects need no change. `store: kan` (one card per file, label approval) works exactly as before. Run `aiwf sync` after updating.
+
 ## 0.8.0 (2026-12-19)
 
 Added:

@@ -83,8 +83,8 @@ Read these first and follow them throughout. They're the single source for the r
 {{/git}}
 {{#remote}}
 10. **Publish to {{docs_store}}** following `documents.md` (**{{docs_heading}}**):
-    - Leave `status: draft`: approval is a reviewer's label in {{docs_store}}, never a header you set.
-    - Run `aiwf docs publish {{workspace}}/.aiwf/guard.json` (the engineer confirms it). It creates or updates the PRD's {{docs_record}} (and the evidence note's) as a draft, with a comment saying what changed.
+    - Leave `status: draft`: only a reviewer approves, in {{docs_store}} (a reviewer {{docs_approve}}); never set it yourself.
+    - Run `aiwf docs publish {{workspace}}/.aiwf/guard.json` (the engineer confirms it). It creates or updates the PRD's {{docs_record}} (and the evidence note's) as a draft, {{docs_change_note}}.
     - If Open questions would allow approval, say so: the PRD is ready for a reviewer to approve in {{docs_store}}.
 {{/remote}}
 {{#local}}
@@ -114,7 +114,7 @@ Read these first and follow them throughout. They're the single source for the r
 {{/git}}
 {{#remote}}
     - **By default:** continue with `/spec <KEY>`; it reads this draft PRD, and both are approved in {{docs_store}} before `/tickets`.
-    - **PRD first:** ask the client or PM to review the PRD's {{docs_record}} and apply the approval label, then run `aiwf docs pull` before `/spec`.
+    - **PRD first:** ask the client or PM to review the PRD's {{docs_record}} and approve it (a reviewer {{docs_approve}}), then run `aiwf docs pull` before `/spec`.
 {{/remote}}
 {{#local}}
     - **By default:** continue with `/spec <KEY>`.

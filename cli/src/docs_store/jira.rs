@@ -10,7 +10,7 @@
 //! tables, code fences and the hidden `<!-- aiwf:path=… -->` marker round-trip losslessly.
 
 use super::local::Collection;
-use super::{DocsBackend, NewDoc, RemoteDoc};
+use super::{DocsBackend, NewDoc, RemoteDoc, Revision, Saved};
 use crate::schema::{JiraDocs, JiraProjectKey, Tracker, UserConfig, WorkflowConfig};
 use crate::tracker::http::{Http, status_of};
 use crate::tracker::jira::{TOKEN_ENV, adf_to_text, markdown_to_adf};
@@ -136,6 +136,7 @@ impl JiraDocsClient {
             title: fields["summary"].as_str().unwrap_or_default().to_owned(),
             body: adf_unwrap_markdown(&fields["description"]),
             approved,
+            revision: None,
         }
     }
 
@@ -202,7 +203,7 @@ impl DocsBackend for JiraDocsClient {
         }
     }
 
-    fn create(&self, doc: &NewDoc<'_>) -> Result<String> {
+    fn create(&self, doc: &NewDoc<'_>) -> Result<Saved> {
         let mut labels = vec![self.scope_label().to_owned(), collection_label(doc.collection).to_owned()];
         if let Some(draft) = &self.config.draft_label {
             labels.push(draft.to_string());
@@ -215,16 +216,17 @@ impl DocsBackend for JiraDocsClient {
             "labels": labels,
         });
         let created = self.http.send("POST", "/rest/api/3/issue", Some(&json!({ "fields": fields })))?;
-        created["key"].as_str().map(ToOwned::to_owned).context("Jira didn't return the new issue's key")
+        let id = created["key"].as_str().context("Jira didn't return the new issue's key")?.to_owned();
+        Ok(Saved { id, revision: None })
     }
 
-    fn update(&self, id: &str, title: &str, body: &str) -> Result<()> {
+    fn update(&self, id: &str, _base_version: Option<u64>, title: &str, body: &str) -> Result<Option<Revision>> {
         let fields = json!({
             "summary": title,
             "description": adf_wrap_markdown(body),
         });
         self.http.send("PUT", &format!("/rest/api/3/issue/{id}"), Some(&json!({ "fields": fields })))?;
-        Ok(())
+        Ok(None)
     }
 
     fn mark_draft(&self, doc: &RemoteDoc) -> Result<()> {

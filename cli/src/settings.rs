@@ -29,10 +29,10 @@ pub const POLICY_FILE: &str = ".aiwf/guard.json";
 /// - reads: not the secret files found in the clones, nor `~/.ssh`, `~/.aws`, `~/.gnupg`,
 ///   `~/.config/gh` or the personal aiwf config;
 /// - network: only the active issue tracker's API hosts ([`crate::tracker::TrackerBackend::allowed_domains`]),
-///   plus the Kan docs host with `docs.store: kan`;
+///   plus a remote docs store's API host ([`crate::docs_store::host`]);
 /// - no unsandboxed fallback, and no bypass-permissions mode. The exceptions are the exact
-///   `aiwf docs <sync|fetch|pull|push|pr|pr-view> <policy>` calls ([`crate::docs`]; with
-///   `docs.store: kan`, `<sync|fetch|pull|push|publish>`, [`crate::docs_store`]) and
+///   `aiwf docs <sync|fetch|pull|push|pr|pr-view> <policy>` calls ([`crate::docs`]; with a
+///   remote docs store, `<sync|fetch|pull|push|publish>`, [`crate::docs_store`]) and
 ///   `aiwf repo <add|create> --docs <docs>` ([`crate::repo`], never auto-approved, so Claude Code
 ///   always asks the engineer to confirm the exact repo before running);
 /// - no prompts for sandboxed commands (`autoAllowBashIfSandboxed`): the sandbox is what keeps

@@ -8,7 +8,7 @@
 //! `<!-- aiwf:path=… -->` marker round-trips directly.
 
 use super::local::Collection;
-use super::{DocsBackend, NewDoc, RemoteDoc};
+use super::{DocsBackend, NewDoc, RemoteDoc, Revision, Saved};
 use crate::schema::{GitHubDocs, GitHubRepo, Tracker, WorkflowConfig};
 use crate::tracker::github::{API, TOKEN_ENV, encode_path_segment, token};
 use crate::tracker::http::{Http, status_of};
@@ -85,6 +85,7 @@ impl GitHubDocsClient {
             title: issue["title"].as_str().unwrap_or_default().to_owned(),
             body: issue["body"].as_str().unwrap_or_default().to_owned(),
             approved,
+            revision: None,
         }
     }
 
@@ -146,7 +147,7 @@ impl DocsBackend for GitHubDocsClient {
         }
     }
 
-    fn create(&self, doc: &NewDoc<'_>) -> Result<String> {
+    fn create(&self, doc: &NewDoc<'_>) -> Result<Saved> {
         let mut labels = vec![self.scope_label().to_owned(), collection_label(doc.collection).to_owned()];
         if let Some(draft) = &self.config.draft_label {
             labels.push(draft.to_string());
@@ -156,12 +157,13 @@ impl DocsBackend for GitHubDocsClient {
             &format!("/repos/{}/issues", self.repo),
             Some(&json!({ "title": doc.title, "body": doc.body, "labels": labels })),
         )?;
-        created["number"].as_u64().map(|n| n.to_string()).context("GitHub didn't return the new issue's number")
+        let id = created["number"].as_u64().context("GitHub didn't return the new issue's number")?.to_string();
+        Ok(Saved { id, revision: None })
     }
 
-    fn update(&self, id: &str, title: &str, body: &str) -> Result<()> {
+    fn update(&self, id: &str, _base_version: Option<u64>, title: &str, body: &str) -> Result<Option<Revision>> {
         self.http.send("PATCH", &format!("/repos/{}/issues/{id}", self.repo), Some(&json!({ "title": title, "body": body })))?;
-        Ok(())
+        Ok(None)
     }
 
     fn mark_draft(&self, doc: &RemoteDoc) -> Result<()> {

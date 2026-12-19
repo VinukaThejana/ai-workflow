@@ -7,7 +7,7 @@
 //! account aiwf runs as (the agent holds that account's token), unless
 //! `docs.allowSelfApproval` is on. aiwf only ever adds `docs.draftLabel` and removes the approval.
 
-use super::{CREATE_LIMIT, DocsBackend, NewDoc, RemoteDoc};
+use super::{CREATE_LIMIT, DocsBackend, NewDoc, RemoteDoc, Revision, Saved};
 use super::local::Collection;
 use crate::schema::{KanDocs, Site, Tracker, WorkflowConfig};
 use crate::tracker::http::{Http, status_of};
@@ -131,7 +131,7 @@ impl KanDocsClient {
             .unwrap_or_default()
             .iter()
             .any(|label| label["name"].as_str().is_some_and(|name| name.eq_ignore_ascii_case(&self.config.approved_label)));
-        RemoteDoc { id: text(&card["publicId"]), key: card_key(card, prefix.as_deref()), title: text(&card["title"]), body: text(&card["description"]), approved }
+        RemoteDoc { id: text(&card["publicId"]), key: card_key(card, prefix.as_deref()), title: text(&card["title"]), body: text(&card["description"]), approved, revision: None }
     }
 
     /// Confirms the token, the board, every configured list and both labels. Names every missing
@@ -218,7 +218,7 @@ impl DocsBackend for KanDocsClient {
         }
     }
 
-    fn create(&self, doc: &NewDoc<'_>) -> Result<String> {
+    fn create(&self, doc: &NewDoc<'_>) -> Result<Saved> {
         let board = self.board()?;
         let list = pick_by_name(&board.lists, self.list_name(doc.collection), "list on the docs board")?;
         let labels: Vec<String> = self.config.draft_label.as_deref().map(|draft| self.label_id(draft, "draftLabel")).transpose()?.into_iter().collect();
@@ -245,12 +245,12 @@ impl DocsBackend for KanDocsClient {
         if long {
             self.http.send("PATCH", &format!("/cards/{id}"), Some(&json!({ "description": doc.body })))?;
         }
-        Ok(id)
+        Ok(Saved { id, revision: None })
     }
 
-    fn update(&self, id: &str, title: &str, body: &str) -> Result<()> {
+    fn update(&self, id: &str, _base_version: Option<u64>, title: &str, body: &str) -> Result<Option<Revision>> {
         self.http.send("PATCH", &format!("/cards/{id}"), Some(&json!({ "title": title, "description": body })))?;
-        Ok(())
+        Ok(None)
     }
 
     fn mark_draft(&self, doc: &RemoteDoc) -> Result<()> {

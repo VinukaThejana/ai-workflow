@@ -20,7 +20,7 @@ Turns a business requirement or bug into an approved **PRD**, then a technical *
 ## Ownership
 
 - **The developer owns the PRD.** Whoever meets the client writes it with the agent. There's no separate business sign-off.
-- **A second developer or the tech lead approves each PR.** The author can't approve their own (branch protection plus `CODEOWNERS`; `docs/docs-repo-setup.md`). With the Kan docs store, a reviewer applies the approval label to the card instead; an approval applied with aiwf's own Kan account doesn't count.
+- **A second developer or the tech lead approves each PR.** The author can't approve their own (branch protection plus `CODEOWNERS`; `docs/docs-repo-setup.md`). With a remote docs store, a reviewer approves there instead: an approval label on the card, issue or page, or, with Kan Project Documents, saving the document with `status: approved`. An approval made with aiwf's own account doesn't count.
 - **The PM assigns tickets.**
 
 ## Size tiers
@@ -126,7 +126,7 @@ ai-workflow/
 │       ├── init.rs          aiwf init: the docs repo scaffold; project-owned vs managed files
 │       ├── release.rs       versions, the newest release tag, aiwf update
 │       ├── doctor.rs        aiwf doctor: setup checks for a new person
-│       ├── docs_store/      pluggable docs stores (git, local, kan, jira, confluence, linear, github): pull/publish and approval records
+│       ├── docs_store/      pluggable docs stores (git, local, kan, kan-documents, jira, confluence, linear, github): pull/publish and approval records
 │       └── tracker/         aiwf issue (alias jira): show, list, comment, transition, create via Jira, Kan, Linear or GitHub Issues
 ├── skills/                  skill sources, compiled into aiwf
 │   ├── prd/  spec/  bug-spec/  tickets/   SKILL.md + template.md (+ review.md)
@@ -259,7 +259,7 @@ Chosen by `tracker:` in `aiwf.yaml` (`kind: jira | kan | linear | github | none`
 
 ## Docs store
 
-Chosen by `docs.store` in `aiwf.yaml`: `git` (the default: the docs repo, approval by a reviewed merge), `local` (plain local folder, no git or remote sync, in-tree approval), or a remote store — `kan`, `jira`, `confluence`, `linear` or `github` (each document a card, issue or page, approval by a reviewer label). One trait, `DocsBackend` (list, fetch, create, update, mark_draft, comment, approval_problem, doctor), keeps pull, publish, conflict detection and the approval gate in `docs_store/mod.rs` backend-blind. The local folder stays the working copy every other command reads, so validation, hashes, citations and drift need no git; `.aiwf/<store>-docs-state.json` and `.aiwf/approved/` record what the remote store approved, and `aiwf validate` compares approved documents against them. Any docs store pairs freely with any issue tracker. See `docs/REFERENCE.md` § Docs stores.
+Chosen by `docs.store` in `aiwf.yaml`: `git` (the default: the docs repo, approval by a reviewed merge), `local` (plain local folder, no git or remote sync, in-tree approval), or a remote store — `kan`, `kan-documents`, `jira`, `confluence`, `linear` or `github` (each document a card, Kan document, issue or page; approval by a reviewer's label, or, for Kan documents, a reviewer saving `status: approved`, checked against the document's revisions). One trait, `DocsBackend` (list, fetch, create, update, mark_draft, comment, approval_problem, doctor, link), keeps pull, publish, conflict detection and the approval gate in `docs_store/mod.rs` backend-blind. The local folder stays the working copy every other command reads, so validation, hashes, citations and drift need no git; `.aiwf/<store>-docs-state.json` and `.aiwf/approved/` record what the remote store approved, and `aiwf validate` compares approved documents against them. A store that versions its records (Kan documents) also gets the version last pulled as the base of each update, so its own optimistic concurrency refuses a stale write. Any docs store pairs freely with any issue tracker. See `docs/REFERENCE.md` § Docs stores.
 
 ## Build status
 

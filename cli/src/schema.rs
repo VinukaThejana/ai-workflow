@@ -170,7 +170,7 @@ pub struct WorkflowConfig {
     /// Agent-only folder of clean clones; a leading `~` is expanded.
     pub workspace: Text,
     /// Where the project's documents live: a git repo (the folder holding this file, the
-    /// default) or Kan cards synced into it ([`DocsConfig`]).
+    /// default) or a remote store's records synced into it ([`DocsConfig`]).
     pub docs: DocsConfig,
     pub repos: NonEmpty<Repo>,
     pub layers: NonEmpty<Layer>,
@@ -203,6 +203,9 @@ pub enum DocsConfig {
     /// The documents are cards on a Kan board, synced into the folder holding `aiwf.yaml` by
     /// `aiwf docs pull` and `aiwf docs publish`; approval is a label a person applies in Kan.
     Kan(KanDocs),
+    /// The documents are Kan Project Documents on a board (versioned markdown with revisions),
+    /// synced like `Kan`; approval is a reviewer saving `status: approved` in the document.
+    KanDocuments(KanDocuments),
     /// The documents are issues in a Jira Cloud project; approval is a label a person applies.
     Jira(JiraDocs),
     /// The documents are pages in a Confluence Cloud space; approval is a page label.
@@ -221,6 +224,8 @@ pub enum DocsStoreKind {
     Git,
     Local,
     Kan,
+    #[serde(rename = "kan-documents")]
+    KanDocuments,
     Jira,
     Confluence,
     Linear,
@@ -239,6 +244,7 @@ impl DocsStoreKind {
             Self::Git => "git",
             Self::Local => "local",
             Self::Kan => "kan",
+            Self::KanDocuments => "kan-documents",
             Self::Jira => "jira",
             Self::Confluence => "confluence",
             Self::Linear => "linear",
@@ -251,7 +257,7 @@ impl DocsStoreKind {
         match self {
             Self::Git => "Git",
             Self::Local => "local folder",
-            Self::Kan => "Kan",
+            Self::Kan | Self::KanDocuments => "Kan",
             Self::Jira => "Jira",
             Self::Confluence => "Confluence",
             Self::Linear => "Linear",
@@ -259,10 +265,11 @@ impl DocsStoreKind {
         }
     }
 
-    /// Singular noun for one remote record ("card", "issue", "page").
+    /// Singular noun for one remote record ("card", "document", "issue", "page").
     pub fn record_word(self) -> &'static str {
         match self {
             Self::Kan => "card",
+            Self::KanDocuments => "document",
             Self::Jira | Self::Linear | Self::GitHub => "issue",
             Self::Confluence => "page",
             Self::Git | Self::Local => "file",
@@ -276,6 +283,7 @@ impl DocsConfig {
             Self::Git(_) => DocsStoreKind::Git,
             Self::Local => DocsStoreKind::Local,
             Self::Kan(_) => DocsStoreKind::Kan,
+            Self::KanDocuments(_) => DocsStoreKind::KanDocuments,
             Self::Jira(_) => DocsStoreKind::Jira,
             Self::Confluence(_) => DocsStoreKind::Confluence,
             Self::Linear(_) => DocsStoreKind::Linear,
@@ -283,7 +291,8 @@ impl DocsConfig {
         }
     }
 
-    /// True when documents live in a remote store (Kan, Jira, Confluence, Linear or GitHub Issues).
+    /// True when documents live in a remote store (Kan cards or documents, Jira, Confluence,
+    /// Linear or GitHub Issues).
     pub fn is_remote(&self) -> bool {
         self.store().is_remote()
     }
@@ -300,6 +309,14 @@ impl DocsConfig {
     pub fn kan(&self) -> Option<&KanDocs> {
         match self {
             Self::Kan(kan) => Some(kan),
+            _ => None,
+        }
+    }
+
+    /// The Kan Project Documents settings, for `store: kan-documents`.
+    pub fn kan_documents(&self) -> Option<&KanDocuments> {
+        match self {
+            Self::KanDocuments(kan) => Some(kan),
             _ => None,
         }
     }
@@ -336,7 +353,8 @@ impl DocsConfig {
         }
     }
 
-    /// The approval label name, for any remote docs store.
+    /// The approval label name, for the remote docs stores that approve with a label (all but
+    /// `kan-documents`, where approval is the document's own `status:`).
     pub fn approved_label(&self) -> Option<&str> {
         match self {
             Self::Kan(kan) => Some(&kan.approved_label),
@@ -344,7 +362,7 @@ impl DocsConfig {
             Self::Confluence(confluence) => Some(&confluence.approved_label),
             Self::Linear(linear) => Some(&linear.approved_label),
             Self::GitHub(github) => Some(&github.approved_label),
-            Self::Git(_) | Self::Local => None,
+            Self::KanDocuments(_) | Self::Git(_) | Self::Local => None,
         }
     }
 }
@@ -373,6 +391,20 @@ pub struct KanDocs {
     pub draft_label: Option<Text>,
     /// Whether an approval applied with the same Kan account `aiwf` runs as counts. Off by
     /// default: the agent has that account's token, so it could otherwise approve its own work.
+    pub allow_self_approval: bool,
+}
+
+/// `store: kan-documents`: the board whose Project Documents hold the files, one document per
+/// file. The token is `$AIWF_KAN_TOKEN`, as for the Kan tracker. No lists or labels: a document is
+/// approved when a reviewer saves it with `status: approved`, checked against its revisions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KanDocuments {
+    /// The Kan instance. May be left out when `tracker.kind` is `kan`: the tracker's site is used.
+    pub site: Option<Site>,
+    /// The board (project) holding the documents: its public id, from its URL (`/boards/<id>`).
+    pub board: KanId,
+    /// Whether a revision saved with the Kan account `aiwf` runs as can approve. Off by default:
+    /// the agent has that account's token, so it could otherwise approve its own work.
     pub allow_self_approval: bool,
 }
 
@@ -495,8 +527,13 @@ impl TryFrom<RawDocs> for DocsConfig {
         // Every optional field paired with which store(s) allow it.
         let checks: [(&str, bool, &[DocsStoreKind], &str); 15] = [
             ("baseBranch", raw.base_branch.is_some(), &[DocsStoreKind::Git], "store: git"),
-            ("site", raw.site.is_some(), &[DocsStoreKind::Kan, DocsStoreKind::Jira, DocsStoreKind::Confluence], "store: kan, jira or confluence"),
-            ("board", raw.board.is_some(), &[DocsStoreKind::Kan], "store: kan"),
+            (
+                "site",
+                raw.site.is_some(),
+                &[DocsStoreKind::Kan, DocsStoreKind::KanDocuments, DocsStoreKind::Jira, DocsStoreKind::Confluence],
+                "store: kan, kan-documents, jira or confluence",
+            ),
+            ("board", raw.board.is_some(), &[DocsStoreKind::Kan, DocsStoreKind::KanDocuments], "store: kan or kan-documents"),
             ("lists", raw.lists.is_some(), &[DocsStoreKind::Kan], "store: kan"),
             ("project", raw.project.is_some(), &[DocsStoreKind::Jira], "store: jira"),
             ("issueType", raw.issue_type.is_some(), &[DocsStoreKind::Jira], "store: jira"),
@@ -510,19 +547,19 @@ impl TryFrom<RawDocs> for DocsConfig {
                 "approvedLabel",
                 raw.approved_label.is_some(),
                 &[DocsStoreKind::Kan, DocsStoreKind::Jira, DocsStoreKind::Confluence, DocsStoreKind::Linear, DocsStoreKind::GitHub],
-                "remote docs stores (kan, jira, confluence, linear, github)",
+                "label-approved docs stores (kan, jira, confluence, linear, github)",
             ),
             (
                 "draftLabel",
                 raw.draft_label.is_some(),
                 &[DocsStoreKind::Kan, DocsStoreKind::Jira, DocsStoreKind::Confluence, DocsStoreKind::Linear, DocsStoreKind::GitHub],
-                "remote docs stores (kan, jira, confluence, linear, github)",
+                "label-approved docs stores (kan, jira, confluence, linear, github)",
             ),
             (
                 "allowSelfApproval",
                 raw.allow_self_approval.is_some(),
-                &[DocsStoreKind::Kan, DocsStoreKind::Jira, DocsStoreKind::Confluence, DocsStoreKind::Linear, DocsStoreKind::GitHub],
-                "remote docs stores (kan, jira, confluence, linear, github)",
+                &[DocsStoreKind::Kan, DocsStoreKind::KanDocuments, DocsStoreKind::Jira, DocsStoreKind::Confluence, DocsStoreKind::Linear, DocsStoreKind::GitHub],
+                "remote docs stores (kan, kan-documents, jira, confluence, linear, github)",
             ),
         ];
         if let Some((field, _, _, allowed)) = checks.iter().find(|(_, set, stores, _)| *set && !stores.contains(&store)) {
@@ -531,7 +568,7 @@ impl TryFrom<RawDocs> for DocsConfig {
         let missing = |field: &str| format!("missing field `{field}` (needed with `store: {}`)", store.id());
         match store {
             DocsStoreKind::Git => {
-                let base_branch = raw.base_branch.ok_or("missing field `baseBranch` (or set `store: local | kan | jira | confluence | linear | github`)")?;
+                let base_branch = raw.base_branch.ok_or("missing field `baseBranch` (or set `store: local | kan | kan-documents | jira | confluence | linear | github`)")?;
                 Ok(Self::Git(GitDocs { base_branch }))
             }
             DocsStoreKind::Local => Ok(Self::Local),
@@ -541,6 +578,11 @@ impl TryFrom<RawDocs> for DocsConfig {
                 lists: raw.lists.ok_or_else(|| missing("lists"))?,
                 approved_label: raw.approved_label.ok_or_else(|| missing("approvedLabel"))?,
                 draft_label: raw.draft_label,
+                allow_self_approval: raw.allow_self_approval.unwrap_or(false),
+            })),
+            DocsStoreKind::KanDocuments => Ok(Self::KanDocuments(KanDocuments {
+                site: raw.site,
+                board: raw.board.ok_or_else(|| missing("board"))?,
                 allow_self_approval: raw.allow_self_approval.unwrap_or(false),
             })),
             DocsStoreKind::Jira => Ok(Self::Jira(JiraDocs {

@@ -98,6 +98,9 @@ pub const PLACEHOLDERS: &[&str] = &[
     "{{docs_state_file}}",
     "{{docs_heading}}",
     "{{docs_workspace_heading}}",
+    "{{docs_approve}}",
+    "{{docs_change_note}}",
+    "{{docs_review}}",
 ];
 
 /// How the skills speak about the project's tracker, from its [`crate::tracker::TrackerBackend`].
@@ -167,6 +170,7 @@ fn docs_heading(store: DocsStoreKind) -> &'static str {
         DocsStoreKind::Git => "Docs repo",
         DocsStoreKind::Local => "Local docs folder",
         DocsStoreKind::Kan => "Kan docs board",
+        DocsStoreKind::KanDocuments => "Kan project documents",
         DocsStoreKind::Jira => "Jira docs store",
         DocsStoreKind::Confluence => "Confluence docs store",
         DocsStoreKind::Linear => "Linear docs store",
@@ -179,10 +183,40 @@ fn docs_workspace_heading(store: DocsStoreKind) -> &'static str {
         DocsStoreKind::Git => "Docs repo git and PRs",
         DocsStoreKind::Local => "Local docs folder",
         DocsStoreKind::Kan => "Docs on the Kan board",
+        DocsStoreKind::KanDocuments => "Docs as Kan project documents",
         DocsStoreKind::Jira => "Docs in Jira",
         DocsStoreKind::Confluence => "Docs in Confluence",
         DocsStoreKind::Linear => "Docs in Linear",
         DocsStoreKind::GitHub => "Docs in GitHub Issues",
+    }
+}
+
+/// How a reviewer approves a remote store's document, after "a reviewer": a label on the record,
+/// or, for Kan documents, `status: approved` saved in the document itself.
+fn docs_approve(store: DocsStoreKind) -> &'static str {
+    match store {
+        DocsStoreKind::KanDocuments => "edits the document in Kan, changes its `status: draft` to `status: approved`, and saves it",
+        _ => "applies the approval label to the {{docs_record}}",
+    }
+}
+
+/// How a publish records what changed, after "updated": a comment, or a Kan document revision.
+fn docs_change_note(store: DocsStoreKind) -> &'static str {
+    match store {
+        DocsStoreKind::KanDocuments => "as a new revision (Kan shows its line-by-line diff and who saved it)",
+        _ => "with a comment saying what changed",
+    }
+}
+
+/// The `documents.md` bullet on where review feedback is.
+fn docs_review(store: DocsStoreKind) -> &'static str {
+    match store {
+        DocsStoreKind::KanDocuments => {
+            "**Review** happens in Kan: reviewers edit the documents directly (each save is a revision with a line-by-line diff, and `aiwf docs pull` brings their edits down) or comment on the cards that link to them. The document ids are in `{{docs}}/.aiwf/{{docs_state_file}}`; a published spec or ticket is linked from its card when the tracker is the same Kan. Ask the engineer to paste feedback left elsewhere."
+        }
+        _ => {
+            "**Review comments** are on the {{docs_record}}s. The record ids are in `{{docs}}/.aiwf/{{docs_state_file}}`; when the project's tracker is the same platform, `aiwf issue show <key>` prints an issue with its comments. Otherwise ask the engineer to paste them."
+        }
     }
 }
 
@@ -199,7 +233,11 @@ pub fn store_blocks(template: &str, store: DocsStoreKind) -> String {
     let text = apply(&text, &REMOTE_BLOCK, store.is_remote());
     let text = apply(&text, &KAN_BLOCK, store.is_remote());
     let state_file = if store.is_remote() { format!("{}-docs-state.json", store.id()) } else { String::new() };
-    text.replace("{{docs_store}}", store.label())
+    // The wording placeholders go first: they hold the plain ones.
+    text.replace("{{docs_approve}}", docs_approve(store))
+        .replace("{{docs_change_note}}", docs_change_note(store))
+        .replace("{{docs_review}}", docs_review(store))
+        .replace("{{docs_store}}", store.label())
         .replace("{{docs_record}}", store.record_word())
         .replace("{{docs_state_file}}", &state_file)
         .replace("{{docs_heading}}", docs_heading(store))

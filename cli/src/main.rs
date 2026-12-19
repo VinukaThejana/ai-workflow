@@ -56,7 +56,8 @@ Joining a project? Clone its docs repo instead; everything is already there.")]
         #[arg(long, conflicts_with_all = ["docs", "docs_store"])]
         user: bool,
         /// Where the documents live: `git` (a git repo; default), `local` (plain folder, no git),
-        /// or a remote store (`kan`, `jira`, `confluence`, `linear`, `github`).
+        /// or a remote store (`kan` cards, `kan-documents`, `jira`, `confluence`, `linear`,
+        /// `github`).
         #[arg(long, value_enum, default_value_t = DocsStoreArg::Git)]
         docs_store: DocsStoreArg,
     },
@@ -244,6 +245,7 @@ enum DocsStoreArg {
     Git,
     Local,
     Kan,
+    KanDocuments,
     Jira,
     Confluence,
     Linear,
@@ -256,6 +258,7 @@ impl From<DocsStoreArg> for aiwf::schema::DocsStoreKind {
             DocsStoreArg::Git => Self::Git,
             DocsStoreArg::Local => Self::Local,
             DocsStoreArg::Kan => Self::Kan,
+            DocsStoreArg::KanDocuments => Self::KanDocuments,
             DocsStoreArg::Jira => Self::Jira,
             DocsStoreArg::Confluence => Self::Confluence,
             DocsStoreArg::Linear => Self::Linear,
@@ -771,12 +774,12 @@ fn docs_cmd(action: DocsCmd) -> ExitCode {
         DocsCmd::Fetch { policy } => run(&policy, |p| fetch_docs(p).map(|status| status.format())),
         DocsCmd::Pull { policy } => run(&policy, pull_docs),
         DocsCmd::Push { force: true, .. } => {
-            eprintln!("error   the git docs repo is never force-pushed; --force is only for remote docs stores (kan, jira, confluence, linear, github)");
+            eprintln!("error   the git docs repo is never force-pushed; --force is only for remote docs stores (kan, kan-documents, jira, confluence, linear, github)");
             ExitCode::FAILURE
         }
         DocsCmd::Push { policy, force: false } => run(&policy, push_docs),
         DocsCmd::Publish { .. } => {
-            eprintln!("error   `aiwf docs publish` is for remote docs stores (kan, jira, confluence, linear, github); this docs repo is git: use `aiwf docs pr` (or `aiwf docs push`)");
+            eprintln!("error   `aiwf docs publish` is for remote docs stores (kan, kan-documents, jira, confluence, linear, github); this docs repo is git: use `aiwf docs pr` (or `aiwf docs push`)");
             ExitCode::FAILURE
         }
         DocsCmd::Pr { policy } => run(&policy, open_or_update_pr),
@@ -795,7 +798,8 @@ fn local_docs_cmd(action: DocsCmd, policy: &GuardPolicy) -> ExitCode {
     }
 }
 
-/// `aiwf docs …` for any remote docs store (`kan`, `jira`, `confluence`, `linear`, `github`),
+/// `aiwf docs …` for any remote docs store (`kan`, `kan-documents`, `jira`, `confluence`,
+/// `linear`, `github`),
 /// through [`aiwf::docs_store`].
 fn remote_docs_cmd(action: DocsCmd, policy: &GuardPolicy, config: &aiwf::schema::WorkflowConfig) -> ExitCode {
     use aiwf::docs_store::{connect, publish, pull, status};

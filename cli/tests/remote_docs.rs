@@ -95,11 +95,11 @@ fn jira_docs_round_trips_markdown_and_enforces_self_approval() {
     let created = client
         .create(&NewDoc { path: "prds/billing/prd.md", collection: Collection::Prds, title: "PRD · Billing", body: md, parent: None })
         .unwrap();
-    assert_eq!(created, "DOCS-8");
+    assert_eq!(created.id, "DOCS-8");
     let post = server.requests().into_iter().find(|r| r.method == "POST" && r.target == "/rest/api/3/issue").unwrap().json();
     assert_eq!(post["fields"]["labels"], json!(["aiwf-doc", "aiwf-prd", "aiwf-draft"]));
 
-    client.update("DOCS-7", "PRD · Billing", md).unwrap();
+    client.update("DOCS-7", None, "PRD · Billing", md).unwrap();
     client.mark_draft(&listed[0]).unwrap();
     client.comment("DOCS-7", "updated").unwrap();
 
@@ -150,9 +150,9 @@ fn confluence_docs_lists_creates_updates_and_marks_draft() {
     let created = client
         .create(&NewDoc { path: "ARCHITECTURE.md", collection: Collection::Architecture, title: "Architecture", body: md, parent: None })
         .unwrap();
-    assert_eq!(created, "102");
+    assert_eq!(created.id, "102");
 
-    client.update("101", "Architecture", md).unwrap();
+    client.update("101", None, "Architecture", md).unwrap();
     let put = server.requests().into_iter().find(|r| r.method == "PUT" && r.target == "/wiki/api/v2/pages/101").unwrap().json();
     assert_eq!(put["version"]["number"], 3);
 
@@ -216,7 +216,7 @@ fn linear_docs_lists_creates_with_parent_and_checks_self_approval() {
     let created = client
         .create(&NewDoc { path: "specs/ENG-1-x/tickets/01-api.md", collection: Collection::Tickets, title: "Ticket", body: md, parent: Some("iss-1") })
         .unwrap();
-    assert_eq!(created, "iss-2");
+    assert_eq!(created.id, "iss-2");
     let create_req = server.requests().last().unwrap().json();
     assert_eq!(create_req["variables"]["input"]["parentId"], "iss-1");
 }
@@ -257,11 +257,11 @@ fn github_docs_skips_prs_updates_labels_and_checks_self_approval() {
     let created = client
         .create(&NewDoc { path: "prds/pay/prd.md", collection: Collection::Prds, title: "PRD · Pay", body: md, parent: None })
         .unwrap();
-    assert_eq!(created, "44");
+    assert_eq!(created.id, "44");
 
-    client.update("42", "PRD · Pay", md).unwrap();
+    client.update("42", None, "PRD · Pay", md).unwrap();
     client.mark_draft(&listed[0]).unwrap();
     client.comment("42", "updated").unwrap();
     assert!(client.fetch("99").unwrap().is_none(), "closed issue is treated as gone");
-    assert_eq!(RemoteDoc { id: "42".into(), key: "GH-42".into(), title: "t".into(), body: "b".into(), approved: true }.key, "GH-42");
+    assert_eq!(RemoteDoc { id: "42".into(), key: "GH-42".into(), title: "t".into(), body: "b".into(), approved: true, revision: None }.key, "GH-42");
 }

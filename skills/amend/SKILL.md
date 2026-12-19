@@ -123,7 +123,7 @@ Read these first and follow them throughout:
 {{/git}}
 {{#remote}}
 10. **Publish to {{docs_store}}** following `documents.md` (**{{docs_heading}}**):
-    - Leave the spec's `status:` as it is. Run `aiwf docs publish {{workspace}}/.aiwf/guard.json` (the engineer confirms it): the spec goes back to draft with its approval withdrawn, and the amended tickets are updated, each {{docs_record}} commented with what changed.
+    - Leave the spec's `status:` as it is. Run `aiwf docs publish {{workspace}}/.aiwf/guard.json` (the engineer confirms it): the spec goes back to draft with its approval withdrawn, and the amended tickets are updated, each {{docs_change_note}}.
     - In the hand-off, list Decision `D-<n>`, which spec sections changed, affected tickets (flagging built tickets to reopen), and the code branch that triggered it, for the reviewer who re-approves the spec.
 {{/remote}}
 {{#local}}

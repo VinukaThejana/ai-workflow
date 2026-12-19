@@ -6,8 +6,9 @@
 //! files (the CI check) belong to aiwf: re-running `aiwf init` refreshes them to this binary's
 //! copy, so a project picks up a fixed CI check by updating aiwf and running `aiwf init` again.
 //!
-//! With `--docs-store kan` the folder isn't a git repo: `aiwf.yaml` gets a Kan `docs:` block,
-//! and the git-only files (CODEOWNERS, the CI check) are left out.
+//! With `--docs-store <remote store>` (e.g. `kan`, `kan-documents`) or `local` the folder isn't a
+//! git repo: `aiwf.yaml` gets that store's `docs:` block, and the git-only files (CODEOWNERS, the
+//! CI check) are left out.
 
 use crate::release::{SOURCE, Version};
 use crate::schema::DocsStoreKind;
@@ -85,6 +86,7 @@ pub fn workflow_template_for(store: DocsStoreKind) -> String {
 const DOCS_BLOCK_GIT: &str = include_str!("../../templates/docs-store-git.yaml");
 const DOCS_BLOCK_LOCAL: &str = include_str!("../../templates/docs-store-local.yaml");
 const DOCS_BLOCK_KAN: &str = include_str!("../../templates/docs-store-kan.yaml");
+const DOCS_BLOCK_KAN_DOCUMENTS: &str = include_str!("../../templates/docs-store-kan-documents.yaml");
 const DOCS_BLOCK_JIRA: &str = include_str!("../../templates/docs-store-jira.yaml");
 const DOCS_BLOCK_CONFLUENCE: &str = include_str!("../../templates/docs-store-confluence.yaml");
 const DOCS_BLOCK_LINEAR: &str = include_str!("../../templates/docs-store-linear.yaml");
@@ -95,6 +97,7 @@ fn render(template: &str, store: DocsStoreKind) -> String {
         DocsStoreKind::Git => DOCS_BLOCK_GIT,
         DocsStoreKind::Local => DOCS_BLOCK_LOCAL,
         DocsStoreKind::Kan => DOCS_BLOCK_KAN,
+        DocsStoreKind::KanDocuments => DOCS_BLOCK_KAN_DOCUMENTS,
         DocsStoreKind::Jira => DOCS_BLOCK_JIRA,
         DocsStoreKind::Confluence => DOCS_BLOCK_CONFLUENCE,
         DocsStoreKind::Linear => DOCS_BLOCK_LINEAR,
@@ -135,8 +138,8 @@ pub fn init_docs_repo(docs: &Path) -> anyhow::Result<Vec<(String, Outcome)>> {
     init_docs_folder(docs, DocsStoreKind::Git)
 }
 
-/// [`init_docs_repo`] for a docs folder on `store`. For a Kan store: a Kan `docs:` block, no
-/// CODEOWNERS or CI check, and no `.gitkeep` files.
+/// [`init_docs_repo`] for a docs folder on `store`. For any store but git: that store's `docs:`
+/// block, no CODEOWNERS or CI check, and no `.gitkeep` files.
 pub fn init_docs_folder(docs: &Path, store: DocsStoreKind) -> anyhow::Result<Vec<(String, Outcome)>> {
     std::fs::create_dir_all(docs).with_context(|| format!("can't create {}", docs.display()))?;
     let mut outcomes = Vec::new();

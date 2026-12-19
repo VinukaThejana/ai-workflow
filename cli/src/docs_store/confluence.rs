@@ -10,7 +10,7 @@
 //! losslessly.
 
 use super::jira::{adf_unwrap_markdown, adf_wrap_markdown, jira_tracker_site};
-use super::{DocsBackend, NewDoc, RemoteDoc};
+use super::{DocsBackend, NewDoc, RemoteDoc, Revision, Saved};
 use crate::schema::{ConfluenceDocs, UserConfig, WorkflowConfig};
 use crate::tracker::http::{Http, status_of};
 use crate::tracker::jira::{TOKEN_ENV as JIRA_TOKEN_ENV, markdown_to_adf};
@@ -135,6 +135,7 @@ impl ConfluenceDocsClient {
             title: page["title"].as_str().unwrap_or_default().to_owned(),
             body: Self::decode_body(page),
             approved,
+            revision: None,
         })
     }
 
@@ -206,7 +207,7 @@ impl DocsBackend for ConfluenceDocsClient {
         }
     }
 
-    fn create(&self, doc: &NewDoc<'_>) -> Result<String> {
+    fn create(&self, doc: &NewDoc<'_>) -> Result<Saved> {
         let (space_id, _) = self.space()?.clone();
         let adf = serde_json::to_string(&adf_wrap_markdown(doc.body))?;
         let mut payload = json!({
@@ -223,10 +224,10 @@ impl DocsBackend for ConfluenceDocsClient {
         if let Some(draft) = &self.config.draft_label {
             self.add_label(&id, draft)?;
         }
-        Ok(id)
+        Ok(Saved { id, revision: None })
     }
 
-    fn update(&self, id: &str, title: &str, body: &str) -> Result<()> {
+    fn update(&self, id: &str, _base_version: Option<u64>, title: &str, body: &str) -> Result<Option<Revision>> {
         let current = self.http.get(&format!("/wiki/api/v2/pages/{id}"), &[])?;
         let version = current["version"]["number"].as_u64().ok_or_else(|| anyhow!("Confluence didn't return page {id}'s version number"))?;
         let adf = serde_json::to_string(&adf_wrap_markdown(body))?;
@@ -241,7 +242,7 @@ impl DocsBackend for ConfluenceDocsClient {
         if updated["id"].is_null() {
             bail!("Confluence didn't confirm the update to page {id}");
         }
-        Ok(())
+        Ok(None)
     }
 
     fn mark_draft(&self, doc: &RemoteDoc) -> Result<()> {

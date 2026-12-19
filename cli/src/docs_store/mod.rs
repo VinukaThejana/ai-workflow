@@ -3,18 +3,21 @@
 //! - `store: git` (the default): the folder holding `aiwf.yaml` is a git repo, and
 //!   [`crate::docs`] runs its fetch, pull, push and PR commands. Approval is merging into
 //!   `docs.baseBranch` through a reviewed PR.
-//! - A **remote** store (`store: kan`) keeps one record per file somewhere else, and the folder
+//! - A **remote** store (`store: kan`, `kan-documents`, `jira`, `confluence`, `linear` or
+//!   `github`) keeps one record per file somewhere else, and the folder
 //!   holding `aiwf.yaml` is a plain local working copy. The engine here syncs it, whatever the
 //!   backend: [`pull`] writes the records down, [`publish`] sends local changes up. A backend
 //!   implements only the record operations of [`DocsBackend`].
 //!
 //! Sync metadata sits in `<docs>/.aiwf/` (write-locked to the agent by the sandbox and guard):
 //! `<store>-docs-state.json` maps each path to its record, with content hashes for conflict
-//! detection and the hash of the text a person approved; `approved/<path>` holds that approved
-//! text, and `remote/<path>` the remote side of a conflict to merge.
+//! detection, the store's own revision when it versions records (Kan documents), and the hash of
+//! the text a person approved; `approved/<path>` holds that approved text, and `remote/<path>` the
+//! remote side of a conflict to merge.
 //!
-//! "Approved" in a remote store means a person marked the record approved (in Kan, a label applied
-//! by someone other than the account aiwf runs as), recorded by the last pull. `aiwf validate`
+//! "Approved" in a remote store means a person marked the record approved (on a Kan card, a label
+//! applied by someone other than the account aiwf runs as; in a Kan document, `status: approved`
+//! saved by someone else), recorded by the last pull. `aiwf validate`
 //! fails a document marked `status: approved` whose text isn't exactly the approved text, so
 //! editing the frontmatter never approves anything.
 
@@ -22,6 +25,7 @@ pub mod confluence;
 pub mod github;
 pub mod jira;
 pub mod kan;
+pub mod kan_documents;
 pub mod linear;
 pub mod local;
 
@@ -54,10 +58,44 @@ pub struct RemoteDoc {
     pub title: String,
     /// The stored text, with the path marker.
     pub body: String,
-    /// Whether it carries the store's approval mark (in Kan, `approvedLabel`). Who applied it is
-    /// checked separately, by [`DocsBackend::approval_problem`].
+    /// Whether it carries the store's approval mark (on a Kan card, `approvedLabel`; in a Kan
+    /// document, `status: approved`). Who applied it is checked separately, by
+    /// [`DocsBackend::approval_problem`].
     pub approved: bool,
+    /// The store's own revision of the record, for stores that version records (Kan documents).
+    pub revision: Option<Revision>,
 }
+
+/// A record's revision in a store that versions records, as the store reports it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Revision {
+    /// Goes up by one on every save; sent back as the base of the next update, so the store
+    /// refuses an update over a save made since.
+    pub version: u64,
+    /// The store's hash of the stored text (Kan: SHA-256 of the body, in hex).
+    pub content_hash: String,
+}
+
+/// A record [`DocsBackend::create`] wrote: its id, and its revision if the store versions records.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Saved {
+    pub id: String,
+    pub revision: Option<Revision>,
+}
+
+/// A store refused an update because the record was saved since the version it was based on.
+/// [`publish`] reports it as a conflict, like a changed text.
+#[derive(Debug)]
+pub struct Stale;
+
+impl std::fmt::Display for Stale {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the record was saved since the version this update is based on")
+    }
+}
+
+impl std::error::Error for Stale {}
 
 /// A record [`publish`] creates.
 #[derive(Debug, Clone, Copy)]
@@ -84,10 +122,11 @@ pub trait DocsBackend {
     fn list(&self) -> Result<Vec<RemoteDoc>>;
     /// One record, or `None` if it's gone.
     fn fetch(&self, id: &str) -> Result<Option<RemoteDoc>>;
-    /// Creates a record and returns its id. Never marks it approved.
-    fn create(&self, doc: &NewDoc<'_>) -> Result<String>;
-    /// Replaces a record's title and text.
-    fn update(&self, id: &str, title: &str, body: &str) -> Result<()>;
+    /// Creates a record and returns its id (and revision). Never marks it approved.
+    fn create(&self, doc: &NewDoc<'_>) -> Result<Saved>;
+    /// Replaces a record's title and text, and returns its new revision. A store that versions
+    /// records refuses with [`Stale`] when it was saved since `base_version`; others ignore it.
+    fn update(&self, id: &str, base_version: Option<u64>, title: &str, body: &str) -> Result<Option<Revision>>;
     /// Marks a record as awaiting review: withdraws its approval and adds the draft mark.
     fn mark_draft(&self, doc: &RemoteDoc) -> Result<()>;
     /// Adds a comment, in markdown.
@@ -98,6 +137,12 @@ pub trait DocsBackend {
     /// Confirms credentials and remote container (board, project, space, team or repo).
     fn doctor(&self) -> Result<String> {
         Ok(format!("{} docs ready", self.name()))
+    }
+    /// After a publish, links record `id` (holding `path`, whose text is `text`) to the work item
+    /// the text names, where the store can: a Kan document to its tracker card. Returns a note
+    /// for the report. Never fails a publish: a link that can't be made is a note too.
+    fn link(&self, _id: &str, _path: &str, _text: &str) -> Option<String> {
+        None
     }
 }
 
@@ -111,6 +156,7 @@ pub fn host(config: &WorkflowConfig) -> Option<String> {
     match &config.docs {
         DocsConfig::Git(_) | DocsConfig::Local => None,
         DocsConfig::Kan(_) => kan::host(config),
+        DocsConfig::KanDocuments(_) => kan_documents::host(config),
         DocsConfig::Jira(_) => jira::host(config),
         DocsConfig::Confluence(_) => confluence::host(config),
         DocsConfig::Linear(_) => Some("api.linear.app".to_owned()),
@@ -118,10 +164,12 @@ pub fn host(config: &WorkflowConfig) -> Option<String> {
     }
 }
 
-/// Connects to the configured remote docs store (`kan`, `jira`, `confluence`, `linear` or `github`).
+/// Connects to the configured remote docs store (`kan`, `kan-documents`, `jira`, `confluence`,
+/// `linear` or `github`).
 pub fn connect(config: &WorkflowConfig, user: &UserConfig) -> Result<Box<dyn DocsBackend>> {
     match &config.docs {
         DocsConfig::Kan(_) => Ok(Box::new(kan::connect(config)?)),
+        DocsConfig::KanDocuments(_) => Ok(Box::new(kan_documents::connect(config)?)),
         DocsConfig::Jira(_) => Ok(Box::new(jira::connect(config, user)?)),
         DocsConfig::Confluence(_) => Ok(Box::new(confluence::connect(config, user)?)),
         DocsConfig::Linear(_) => Ok(Box::new(linear::connect(config)?)),
@@ -136,6 +184,9 @@ pub fn config_problem(config: &WorkflowConfig) -> Option<String> {
         DocsConfig::Git(_) | DocsConfig::Local => None,
         DocsConfig::Kan(_) => kan::site(config).is_none().then(|| {
             "docs.site is required with `store: kan` unless `tracker.kind` is `kan` (then the tracker's site is used)".to_owned()
+        }),
+        DocsConfig::KanDocuments(_) => kan_documents::site(config).is_none().then(|| {
+            "docs.site is required with `store: kan-documents` unless `tracker.kind` is `kan` (then the tracker's site is used)".to_owned()
         }),
         DocsConfig::Jira(_) => {
             if jira::site(config).is_none() {
@@ -182,6 +233,10 @@ pub struct Entry {
     /// Hash of the approved text, when the record was approved at the last pull.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approved: Option<String>,
+    /// The store's revision of the record when last seen, for stores that version records (Kan
+    /// documents): its `version` is the base an unforced publish sends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<Revision>,
 }
 
 impl State {
@@ -216,8 +271,14 @@ impl State {
 /// exactly the text approved at the last pull. Nothing for `store: git` or `store: local`, where
 /// approval is in-tree.
 pub fn approval_issues(root: &Path, config: &WorkflowConfig, documents: &[(String, String)]) -> Vec<Issue> {
-    let Some(approved_label) = config.docs.approved_label() else { return Vec::new() };
+    if !config.docs.is_remote() {
+        return Vec::new();
+    }
     let store = config.docs.store();
+    let how = match config.docs.approved_label() {
+        Some(label) => format!("apply the '{label}' label to its {}", store.record_word()),
+        None => format!("save its {} in {} with `status: approved`", store.record_word(), store.label()),
+    };
     let state = match State::load(root, store.id()) {
         Ok(state) => state,
         Err(error) => return vec![Issue::error(State::file(store.id()), format!("{error:#}"))],
@@ -230,10 +291,8 @@ pub fn approval_issues(root: &Path, config: &WorkflowConfig, documents: &[(Strin
             Issue::error(
                 file,
                 format!(
-                    "is marked approved, but {} hasn't approved this text: run `aiwf docs publish`, have a reviewer (not you) apply the '{}' label to its {}, then run `aiwf docs pull`",
+                    "is marked approved, but {} hasn't approved this text: run `aiwf docs publish`, have a reviewer (not you) {how}, then run `aiwf docs pull`",
                     store.label(),
-                    approved_label,
-                    store.record_word(),
                 ),
             )
         })
@@ -316,7 +375,7 @@ fn looks_like_html(body: &str) -> bool {
 }
 
 /// The `status:` value in a document's YAML header.
-fn status_of(text: &str) -> Option<&str> {
+pub(crate) fn status_of(text: &str) -> Option<&str> {
     let (header, _) = split(text).ok()?;
     header.lines().find_map(|line| STATUS_LINE.captures(line).map(|captures| captures.get(1).map_or("", |m| m.as_str())))
 }
@@ -344,15 +403,18 @@ pub fn set_status(text: &str, approved: bool) -> String {
     out
 }
 
+/// A top-level field of a document's YAML header, as plain text (quotes trimmed), if set.
+pub(crate) fn header_field(text: &str, name: &str) -> Option<String> {
+    let (header, _) = split(text).ok()?;
+    header.lines().find_map(|line| {
+        let value = line.strip_prefix(name)?.strip_prefix(':')?.trim().trim_matches(['"', '\'']);
+        (!value.is_empty()).then(|| value.to_owned())
+    })
+}
+
 /// The record title for a file: readable in Kan, e.g. `PRD · Billing` or `Spec · BET-3 · Boost`.
 pub fn record_title(path: &str, text: &str) -> String {
-    let header_field = |name: &str| -> Option<String> {
-        let (header, _) = split(text).ok()?;
-        header.lines().find_map(|line| {
-            let value = line.strip_prefix(name)?.strip_prefix(':')?.trim().trim_matches(['"', '\'']);
-            (!value.is_empty()).then(|| value.to_owned())
-        })
-    };
+    let header_field = |name: &str| header_field(text, name);
     let heading = || text.lines().find_map(|line| line.strip_prefix("# ").map(|title| title.trim().to_owned()));
     let parts: Vec<&str> = path.split('/').collect();
     let title = match parts.as_slice() {
@@ -480,12 +542,14 @@ fn pull_one(backend: &dyn DocsBackend, root: &Path, state: &mut State, report: &
         if !dry_run {
             write_doc(&remote_dir, path, &remote)?;
             let local_hash = entry.as_ref().map_or_else(String::new, |entry| entry.local_hash.clone());
-            state.docs.insert(path.to_owned(), Entry { card: doc.id.clone(), remote_hash, local_hash, approved: approved_hash });
+            state.docs.insert(path.to_owned(), Entry { card: doc.id.clone(), remote_hash, local_hash, approved: approved_hash, revision: doc.revision.clone() });
         }
     } else if local_edited {
         report.add("kept", path, "local edits not published yet");
         if !dry_run && let Some(entry) = state.docs.get_mut(path) {
             entry.approved = approved_hash;
+            // The text is unchanged, but the record may have been saved since (e.g. renamed).
+            entry.revision = doc.revision.clone();
         }
     } else {
         let label = match &local {
@@ -499,7 +563,10 @@ fn pull_one(backend: &dyn DocsBackend, root: &Path, state: &mut State, report: &
                 write_doc(root, path, &remote)?;
             }
             remove_doc(&remote_dir, path)?;
-            state.docs.insert(path.to_owned(), Entry { card: doc.id.clone(), remote_hash, local_hash: content_hash(&remote), approved: approved_hash });
+            state.docs.insert(
+                path.to_owned(),
+                Entry { card: doc.id.clone(), remote_hash, local_hash: content_hash(&remote), approved: approved_hash, revision: doc.revision.clone() },
+            );
         }
     }
     if !dry_run {
@@ -539,9 +606,12 @@ pub fn status(backend: &dyn DocsBackend, root: &Path) -> Result<Report> {
 
 /// Sends local changes up: validates first (approval waits on this publish, so only that check
 /// is left out), then creates or updates the record of every new or edited file. Refuses to
-/// overwrite a record changed since the last pull unless `force`. A changed PRD or spec goes up as
-/// `status: draft` with its approval withdrawn, so a person approves the new text; nothing here
-/// ever approves. Each written record gets a short comment saying what changed.
+/// overwrite a record changed since the last pull unless `force`; a store that versions records
+/// also gets the version last pulled as the update's base, so it refuses a save made since (with
+/// `force`, the version just read). A changed PRD or spec goes up as `status: draft` with its
+/// approval withdrawn, so a person approves the new text; nothing here ever approves. Each written
+/// record gets a short comment saying what changed (where the store has comments), and is linked
+/// to its work item where the store can ([`DocsBackend::link`]).
 pub fn publish(backend: &dyn DocsBackend, root: &Path, config: &WorkflowConfig, force: bool) -> Result<Report> {
     let errors: Vec<String> = crate::validate::validate_unapproved(root, config)
         .into_iter()
@@ -607,24 +677,35 @@ fn publish_one(
         Some(entry) => backend.fetch(&entry.card)?,
         None => None,
     };
-    let (id, label, comment) = match (existing, &entry) {
+    let conflict = |report: &mut Report, key: &str| {
+        report.problem(
+            "conflict",
+            path,
+            format!("{key} changed in {} since your last pull: run `aiwf docs pull` and merge, or publish with --force to overwrite it", backend.name()),
+        );
+    };
+    let (id, revision, label, comment) = match (existing, &entry) {
         (Some(remote), Some(entry)) => {
             if !force && content_hash(&remote.body) != entry.remote_hash {
-                report.problem(
-                    "conflict",
-                    path,
-                    format!("{} changed in {} since your last pull: run `aiwf docs pull` and merge, or publish with --force to overwrite it", remote.key, backend.name()),
-                );
+                conflict(report, &remote.key);
                 return Ok(());
             }
-            backend.update(&remote.id, &title, &body)?;
+            let current = remote.revision.as_ref().map(|revision| revision.version);
+            let base = if force { current } else { entry.revision.as_ref().map(|revision| revision.version).or(current) };
+            let revision = match backend.update(&remote.id, base, &title, &body) {
+                Err(error) if error.is::<Stale>() => {
+                    conflict(report, &remote.key);
+                    return Ok(());
+                }
+                result => result?,
+            };
             backend.mark_draft(&remote)?;
             let (added, removed) = line_changes(&strip_marker(&remote.body), &outgoing);
             let mut comment = format!("**aiwf** updated this document from `{path}`: +{added} / −{removed} line(s).");
             if remote.approved {
                 comment.push_str(&format!(" It changed after approval, so **{}** was removed: please review and approve it again.", backend.approval_name()));
             }
-            (remote.id, "updated", comment)
+            (remote.id, revision, "updated", comment)
         }
         _ => {
             if let Some(key) = claimed_by {
@@ -632,19 +713,21 @@ fn publish_one(
                 return Ok(());
             }
             let parent = spec_of_ticket(path).and_then(|spec| state.docs.get(&spec).map(|entry| entry.card.clone()));
-            let id = backend.create(&NewDoc { path, collection: collection_of(path), title: &title, body: &body, parent: parent.as_deref() })?;
-            (id, "created", format!("**aiwf** published this document from `{path}`. It's a draft until a reviewer applies **{}**.", backend.approval_name()))
+            let saved = backend.create(&NewDoc { path, collection: collection_of(path), title: &title, body: &body, parent: parent.as_deref() })?;
+            let comment = format!("**aiwf** published this document from `{path}`. It's a draft until a reviewer applies **{}**.", backend.approval_name());
+            (saved.id, saved.revision, "created", comment)
         }
     };
     backend.comment(&id, &comment)?;
+    let link = backend.link(&id, path, &outgoing);
     if outgoing != text {
         write_doc(root, path, &outgoing)?;
     }
     remove_doc(&root.join(META_DIR).join("approved"), path)?;
     remove_doc(&root.join(META_DIR).join("remote"), path)?;
-    state.docs.insert(path.to_owned(), Entry { card: id, remote_hash: content_hash(&body), local_hash: content_hash(&outgoing), approved: None });
+    state.docs.insert(path.to_owned(), Entry { card: id, remote_hash: content_hash(&body), local_hash: content_hash(&outgoing), approved: None, revision });
     let note = if outgoing != text { "sent as status: draft, awaiting approval" } else { "awaiting approval" };
-    report.add(label, path, note);
+    report.add(label, path, link.map_or_else(|| note.to_owned(), |link| format!("{note}; {link}")));
     Ok(())
 }
 

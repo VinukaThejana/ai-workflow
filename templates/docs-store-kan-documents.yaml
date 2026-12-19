@@ -1,0 +1,13 @@
+# The documents live as Kan Project Documents on a board (versioned markdown, with revisions and
+# line-by-line diffs), one document per file, and this folder is their local working copy:
+# `aiwf docs pull` writes the documents here and `aiwf docs publish` sends edits back. No git.
+# "Approved" means a reviewer saved the PRD or spec in Kan with `status: approved` (someone other
+# than the Kan account aiwf runs as, checked against the document's revisions): /spec builds only
+# on approved PRDs, and /tickets only on approved specs. aiwf only ever writes `status: draft`.
+# Each person needs a Kan API key in $AIWF_KAN_TOKEN. This file itself isn't in Kan: share it
+# with the team.
+docs:
+  store: kan-documents
+  site: https://kan.example.com   # the Kan instance; leave out when tracker.kind is kan
+  board: u53izm228xhr             # the board (project) holding the documents, from its URL (/boards/<id>)
+  # allowSelfApproval: true       # count approvals saved with your own Kan account (solo projects)
