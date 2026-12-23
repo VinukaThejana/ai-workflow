@@ -6,6 +6,7 @@ Each release is a `vX.Y.Z` tag. `aiwf update` installs the newest one; then run 
 
 Added:
 - **Project access rules** in `aiwf.yaml`: `deny` takes `!` exceptions (`"!**/.env.example"`), `sandbox.allowedDomains` opens more hosts to the shell, and `sandbox.excludedCommands` runs exact commands outside the sandbox, each after a prompt. The last two apply only in Claude Code. See `docs/REFERENCE.md` § Project access rules.
+- **Proposed access rules at setup:** `INSTALL.md` §2c has the agent scan the clones by file name, propose rules with a reason for each, and write only the ones the person picks. Existing projects can run it too.
 
 Fixed:
 - `aiwf guard` compared only the last part of a `deny` pattern, so `acme-api/secrets/**` blocked every command and `acme-api/keys/*.json` every `.json` file. It now matches the whole path.
