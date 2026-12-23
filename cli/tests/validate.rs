@@ -104,6 +104,26 @@ fn branch_names_and_remotes_that_git_would_read_as_options_are_rejected() {
 }
 
 #[test]
+fn access_rules_that_are_too_broad_or_do_nothing_are_rejected() {
+    let sandbox = |field: &str| template().replace("  enabled: true\n", &format!("  enabled: true\n  {field}\n"));
+    let deny = |line: &str| template().replace("deny:\n", &format!("deny:\n  - \"{line}\"\n"));
+    for (yaml, reason) in [
+        (sandbox("allowedDomains: ['*']"), "a host like"),
+        (sandbox("allowedDomains: ['*.com']"), "a host like"),
+        (sandbox("allowedDomains: ['https://example.com/docs']"), "a host like"),
+        (sandbox("excludedCommands: ['gh *']"), "one exact command"),
+        (sandbox("excludedCommands: ['gh run list && rm -rf x']"), "one exact command"),
+        (sandbox("excludedCommands: ['cat $(id)']"), "one exact command"),
+        (deny("~/.ssh/**"), "a glob inside the workspace"),
+        (deny("**/{a,b"), "isn't a valid glob"),
+        (deny("!**/.env.example"), "does nothing"),
+    ] {
+        let issues = render(repo_with_config(&yaml).path());
+        assert!(issues.len() == 1 && issues[0].contains(reason), "expected {reason:?}: {issues:#?}");
+    }
+}
+
+#[test]
 fn front_matter_tolerates_a_bom_and_trailing_spaces() {
     let (header, body) = aiwf::frontmatter::split("\u{feff}--- \nkey: AC-1\n---  \n# Body\n").unwrap();
     assert_eq!((header, body), ("key: AC-1", "# Body\n"));

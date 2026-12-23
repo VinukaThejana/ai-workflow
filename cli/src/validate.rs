@@ -111,6 +111,9 @@ fn check_config(config: &WorkflowConfig) -> Vec<Issue> {
             ));
         }
     }
+    for pattern in crate::deny::idle_exceptions(&config.deny) {
+        issues.push(Issue::error(CONFIG_FILE, format!("deny: '{pattern}' does nothing: put it after the pattern it's an exception to")));
+    }
     issues
 }
 

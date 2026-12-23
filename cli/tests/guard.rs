@@ -106,6 +106,24 @@ fn deny_patterns_match_the_whole_path_not_just_the_file_name() {
 }
 
 #[test]
+fn deny_exceptions_reopen_files_and_the_last_match_wins() {
+    let policy = GuardPolicy {
+        deny: ["**/.env*", "!**/.env.example", "acme-api/secrets/", "!acme-api/secrets/README.md", "acme-entities/.env.example"]
+            .map(String::from)
+            .to_vec(),
+        ..policy()
+    };
+    let blocked = |path: &str| check_read_path(path, Path::new(WS), &policy).is_some();
+
+    for path in ["acme-api/.env", "acme-api/secrets/prod/token", "acme-entities/.env.example"] {
+        assert!(blocked(path), "should block {path}");
+    }
+    for path in ["acme-api/.env.example", "acme-api/secrets/README.md"] {
+        assert!(!blocked(path), "should allow {path}");
+    }
+}
+
+#[test]
 fn a_repo_name_prefix_is_not_the_repo() {
     // `acme-api-docs` starts with `acme-api` as a string, but it's a different folder.
     assert_eq!(check("rm -rf acme-api-docs/old", WS), None);

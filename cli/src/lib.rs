@@ -20,6 +20,7 @@
 pub mod body;
 pub mod citations;
 pub mod config;
+pub mod deny;
 pub mod docs;
 pub mod docs_push;
 pub mod docs_store;

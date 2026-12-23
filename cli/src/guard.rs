@@ -14,10 +14,10 @@
 //! configures in the workspace settings (see [`crate::settings`]) and the OS enforces.
 
 use crate::config::CONFIG_FILE;
+use crate::deny::DenyRules;
 use crate::schema::DocsStoreKind;
 use crate::paths::{expand_home, resolve};
 use crate::settings::{POLICY_FILE, PRIVATE_HOME_PATHS, WRITABLE_IN_REPO, auto_approved_docs_subcommands};
-use globset::{GlobBuilder, GlobMatcher};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -43,8 +43,7 @@ pub struct GuardPolicy {
     /// Where the documents live (`docs.store`). Policies written before 0.7 are git.
     #[serde(default, skip_serializing_if = "is_git")]
     pub docs_store: DocsStoreKind,
-    /// Glob patterns from `aiwf.yaml` `deny`, matched against workspace-relative paths, e.g.
-    /// `**/.env*` or `acme-api/secrets/**`.
+    /// The `deny` patterns from `aiwf.yaml`, in order ([`crate::deny`]).
     pub deny: Vec<String>,
 }
 
@@ -110,7 +109,7 @@ pub fn judge(command: &str, cwd: &Path, policy: &GuardPolicy) -> Verdict {
 
 /// Returns why `command` is refused, or `None` if it may run. `cwd` resolves relative paths.
 pub fn check_command(command: &str, cwd: &Path, policy: &GuardPolicy) -> Option<String> {
-    let deny = deny_globs(policy);
+    let deny = DenyRules::new(&policy.deny);
 
     SEGMENT_SPLIT
         .split(command)
@@ -242,27 +241,12 @@ fn branch_writes(args: &[String]) -> bool {
     args.iter().any(|arg| BRANCH_WRITE_FLAGS.contains(&arg.as_str()) || (!listing && !arg.starts_with('-')))
 }
 
-/// Compiles the policy's `deny` patterns. A pattern without a folder (`*.pem`) matches at any
-/// depth; `*` never crosses a `/`.
-fn deny_globs(policy: &GuardPolicy) -> Vec<GlobMatcher> {
-    policy
-        .deny
-        .iter()
-        .filter_map(|pattern| {
-            let pattern = if pattern.contains('/') { pattern.clone() } else { format!("**/{pattern}") };
-            GlobBuilder::new(&pattern).literal_separator(true).build().ok()
-        })
-        .map(|glob| glob.compile_matcher())
-        .collect()
+/// Whether the `deny` list blocks `path`, taken relative to the workspace when it's inside it.
+fn denied(path: &Path, deny: &DenyRules, policy: &GuardPolicy) -> bool {
+    deny.blocks(path.strip_prefix(&policy.workspace).unwrap_or(path))
 }
 
-/// Whether a `deny` pattern matches `path`, taken relative to the workspace when it's inside it.
-fn denied(path: &Path, deny: &[GlobMatcher], policy: &GuardPolicy) -> bool {
-    let relative = path.strip_prefix(&policy.workspace).unwrap_or(path);
-    deny.iter().any(|glob| glob.is_match(relative))
-}
-
-fn check_secrets(words: &[String], cwd: &Path, deny: &[GlobMatcher], policy: &GuardPolicy) -> Option<String> {
+fn check_secrets(words: &[String], cwd: &Path, deny: &DenyRules, policy: &GuardPolicy) -> Option<String> {
     words.iter().enumerate().find_map(|(index, word)| {
         let path = Path::new(word.trim_start_matches(['<', '>']));
         path.file_name()?;
@@ -423,7 +407,7 @@ pub fn check_read_path(raw_path: &str, cwd: &Path, policy: &GuardPolicy) -> Opti
             return Some(format!("'{raw_path}' is inside private path {private}, which stays out of the agent's context."));
         }
     }
-    if denied(&target, &deny_globs(policy), policy) {
+    if denied(&target, &DenyRules::new(&policy.deny), policy) {
         return Some(format!(
             "'{raw_path}' matches a protected path ({}). Secrets and dumps stay out of the agent's context.",
             policy.deny.join(", ")

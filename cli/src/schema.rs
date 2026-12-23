@@ -4,6 +4,7 @@
 //! validates on deserialize, and every struct rejects unknown fields, so a typo like
 //! `blockedby:` is an error rather than silently ignored.
 
+use crate::deny::DenyPattern;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -100,6 +101,19 @@ pattern_string!(
     "a host like 'kan.example.com' or 'https://kan.example.com'"
 );
 pattern_string!(
+    /// A host the sandbox may reach: exact, or `*.` before a name of at least two parts, so
+    /// `*.com` is refused. An optional `:port` limits it to that port.
+    Domain, r"^(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d{1,5})?$",
+    "a host like 'docs.example.com' or '*.example.com'"
+);
+pattern_string!(
+    /// One exact command that runs outside the sandbox. No wildcards, so approving it never
+    /// approves another; nothing the shell expands, chains or redirects, and no program path,
+    /// since Claude Code keeps those calls sandboxed.
+    ExactCommand, r"^[A-Za-z0-9][A-Za-z0-9_.-]*(?: [^\s*?;|&<>$`()\[\]{}\\]+)*$",
+    "one exact command like 'gh run list --repo org/name', with no wildcards, pipes or redirects"
+);
+pattern_string!(
     /// A GitHub repository, `owner/name`.
     GitHubRepo, r"^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$", "a GitHub repo like 'org/name'"
 );
@@ -182,12 +196,13 @@ pub struct WorkflowConfig {
     /// `jira:` can't both be on ([`crate::tracker::conflict`]).
     #[serde(default)]
     pub jira: Option<Jira>,
-    /// Whether sync turns on Claude Code's OS sandbox in the workspace. On by default.
+    /// Claude Code's OS sandbox in the workspace: on by default, with the project's own openings.
     #[serde(default)]
     pub sandbox: Sandbox,
-    /// Paths the agent must never read in the workspace, e.g. `**/.env*`.
+    /// Files the agent must never read in the workspace, e.g. `**/.env*`, and `!` exceptions
+    /// ([`crate::deny`]).
     #[serde(default)]
-    pub deny: Vec<Text>,
+    pub deny: Vec<DenyPattern>,
 }
 
 /// The `docs:` block: where the project's documents live, tagged by `store` (default `git`).
@@ -732,18 +747,25 @@ fn enabled_by_default() -> bool {
     true
 }
 
-/// The workspace sandbox switch. When off, the agent can reach the network and run `aiwf sync`
-/// itself; the permission deny rules and the guard hook still apply.
+/// The workspace sandbox switch and what the project opens in it. When off, the agent can reach
+/// the network and run `aiwf sync` itself; the permission rules and the guard hook still apply.
+/// The openings only add to what sync allows; its fixed protections can't be lifted here.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Sandbox {
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
+    /// Hosts the agent's shell may reach, besides the tracker's and docs store's.
+    #[serde(default)]
+    pub allowed_domains: Vec<Domain>,
+    /// Commands that run outside the sandbox, each after the engineer approves it.
+    #[serde(default)]
+    pub excluded_commands: Vec<ExactCommand>,
 }
 
 impl Default for Sandbox {
     fn default() -> Self {
-        Self { enabled: true }
+        Self { enabled: true, allowed_domains: Vec::new(), excluded_commands: Vec::new() }
     }
 }
 
