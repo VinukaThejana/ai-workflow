@@ -1,4 +1,4 @@
-use aiwf::guard::{GuardPolicy, Verdict, check_command, evaluate_hook_json, judge};
+use aiwf::guard::{GuardPolicy, Verdict, check_command, check_read_path, evaluate_hook_json, judge};
 use std::path::{Path, PathBuf};
 
 const WS: &str = "/ws/acme";
@@ -65,6 +65,61 @@ fn blocks_git_writes_secret_paths_and_changes_to_code_repos() {
     ] {
         let refused = check(command, cwd).unwrap_or_else(|| panic!("should block: {command}"));
         assert!(refused.contains(reason), "{command}: {refused}");
+    }
+}
+
+#[test]
+fn deny_patterns_match_the_whole_path_not_just_the_file_name() {
+    let policy = GuardPolicy {
+        deny: vec!["acme-api/secrets/**".into(), "acme-api/keys/*.json".into(), "*.pem".into()],
+        ..policy()
+    };
+    let api = format!("{WS}/acme-api");
+    let secrets = format!("{WS}/acme-api/secrets");
+    let blocked = |command: &str, cwd: &str| check_command(command, Path::new(cwd), &policy).is_some();
+
+    for (command, cwd) in [
+        ("cat acme-api/secrets/prod/token", WS),
+        ("cat secrets/token", api.as_str()),
+        ("cat ../acme-api/keys/a.json", api.as_str()),
+        ("cat /ws/acme/acme-api/keys/a.json", "/docs"),
+        ("cat token", secrets.as_str()),
+        // A pattern without a folder matches at any depth.
+        ("cat acme-api/certs/server.pem", WS),
+    ] {
+        assert!(blocked(command, cwd), "should block: {command} in {cwd}");
+    }
+    for (command, cwd) in [
+        ("ls acme-api", WS),
+        ("cat acme-api/package.json", WS),
+        ("cat acme-entities/secrets/readme.md", WS),
+        // The program and its flags aren't files in the denied folder.
+        ("ls -la", secrets.as_str()),
+    ] {
+        assert!(!blocked(command, cwd), "should allow: {command} in {cwd}");
+    }
+
+    // File tools resolve a relative path from the agent's cwd, not the hook process's.
+    let read = |path: &str| check_read_path(path, Path::new(&api), &policy).is_some();
+    assert!(read("secrets/token"));
+    assert!(!read("package.json"));
+}
+
+#[test]
+fn deny_exceptions_reopen_files_and_the_last_match_wins() {
+    let policy = GuardPolicy {
+        deny: ["**/.env*", "!**/.env.example", "acme-api/secrets/", "!acme-api/secrets/README.md", "acme-entities/.env.example"]
+            .map(String::from)
+            .to_vec(),
+        ..policy()
+    };
+    let blocked = |path: &str| check_read_path(path, Path::new(WS), &policy).is_some();
+
+    for path in ["acme-api/.env", "acme-api/secrets/prod/token", "acme-entities/.env.example"] {
+        assert!(blocked(path), "should block {path}");
+    }
+    for path in ["acme-api/.env.example", "acme-api/secrets/README.md"] {
+        assert!(!blocked(path), "should allow {path}");
     }
 }
 

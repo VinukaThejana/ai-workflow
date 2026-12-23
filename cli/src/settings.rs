@@ -5,7 +5,8 @@
 //! - `.aiwf/guard.json` (shared guard policy read by `aiwf guard` and `aiwf docs`)
 
 use crate::config::CONFIG_FILE;
-use crate::guard::GuardPolicy;
+use crate::deny::DenyRules;
+use crate::guard::{GuardPolicy, TRACKER_WRITES};
 use crate::paths::absolute;
 use crate::schema::{DocsStoreKind, WorkflowConfig};
 use anyhow::{Context, Result, bail};
@@ -28,15 +29,18 @@ pub const POLICY_FILE: &str = ".aiwf/guard.json";
 ///   nor the docs repo's `.git/config` and `.git/hooks`, which the unsandboxed push trusts;
 /// - reads: not the secret files found in the clones, nor `~/.ssh`, `~/.aws`, `~/.gnupg`,
 ///   `~/.config/gh` or the personal aiwf config;
-/// - network: only the active issue tracker's API hosts ([`crate::tracker::TrackerBackend::allowed_domains`]),
-///   plus a remote docs store's API host ([`crate::docs_store::host`]);
+/// - network: the active issue tracker's API hosts ([`crate::tracker::TrackerBackend::allowed_domains`]),
+///   a remote docs store's API host ([`crate::docs_store::host`]) and the project's
+///   `sandbox.allowedDomains`. Any other host is up to the permission mode (Manual asks): only a
+///   person's own settings can refuse them all (`strictAllowlist`), and that also ignores this list;
 /// - no unsandboxed fallback, and no bypass-permissions mode. The exceptions are the exact
 ///   `aiwf docs <sync|fetch|pull|push|pr|pr-view> <policy>` calls ([`crate::docs`]; with a
 ///   remote docs store, `<sync|fetch|pull|push|publish>`, [`crate::docs_store`]) and
-///   `aiwf repo <add|create> --docs <docs>` ([`crate::repo`], never auto-approved, so Claude Code
-///   always asks the engineer to confirm the exact repo before running);
+///   `aiwf repo <add|create> --docs <docs> …` ([`crate::repo`]), and the project's
+///   `sandbox.excludedCommands`. Each one the guard doesn't approve has an `ask` rule, so the
+///   engineer confirms the exact command;
 /// - no prompts for sandboxed commands (`autoAllowBashIfSandboxed`): the sandbox is what keeps
-///   them in bounds.
+///   them in bounds. Tracker writes are the exception, with `ask` rules of their own.
 ///
 /// With `sandbox.enabled: false` in `aiwf.yaml` the block is `{ "enabled": false }`, and only
 /// the permission rules and the hook below remain.
@@ -98,11 +102,14 @@ pub fn workspace_settings(
     }
 
     let locked = locked_repo_entries(&policy.code_repos);
+    let rules = DenyRules::new(&policy.deny);
+    let files = clone_files(workspace, &policy.code_repos);
+    let secrets: Vec<PathBuf> = files.iter().filter(|file| rules.blocks(file)).map(|file| workspace.join(file)).collect();
 
     // `//` makes a permission path absolute (a single `/` is relative to the settings file).
-    let deny: Vec<String> = policy
-        .deny
-        .iter()
+    let deny: Vec<String> = rules
+        .without_exceptions(&files)
+        .into_iter()
         .map(|pattern| format!("Read(/{})", workspace.join(pattern).display()))
         .chain(locked.iter().map(|entry| match entry.is_dir {
             true => format!("Edit(/{}/**)", entry.path.display()),
@@ -111,13 +118,25 @@ pub fn workspace_settings(
         .chain(protected.iter().map(|path| format!("Edit(/{})", path.display())))
         .collect();
 
+    let mut excluded = docs_excluded_commands(workspace, store);
+    excluded.extend([repo_add_command(&docs), repo_create_command(&docs)]);
+    excluded.extend(config.sandbox.excluded_commands.iter().map(ToString::to_string));
+
+    // An excluded command goes through the permission mode, which may run it unasked. An `ask`
+    // rule prompts even in auto mode, and whatever an allow rule or a hook says, so every one
+    // the guard doesn't approve gets one.
+    let approved: Vec<String> =
+        auto_approved_docs_subcommands(store).iter().map(|sub| docs_command(workspace, sub)).collect();
+    let ask: Vec<String> = excluded
+        .iter()
+        .filter(|command| !approved.contains(command))
+        .cloned()
+        .chain(tracker_write_commands())
+        .map(|command| format!("Bash({command})"))
+        .collect();
+
     let sandbox = match config.sandbox.enabled {
-        true => {
-            let mut excluded = docs_excluded_commands(workspace, store);
-            excluded.push(repo_add_command(&docs));
-            excluded.push(repo_create_command(&docs));
-            sandbox(config, workspace, &policy.code_repos, &locked, &protected, &excluded)
-        }
+        true => sandbox(config, &secrets, &locked, &protected, &excluded),
         false => json!({ "enabled": false }),
     };
 
@@ -128,6 +147,7 @@ pub fn workspace_settings(
         "sandbox": sandbox,
         "permissions": {
             "deny": deny,
+            "ask": ask,
             "additionalDirectories": [docs.display().to_string()],
             "blockWritesOutsideWorkingDirectories": true,
             "disableBypassPermissionsMode": "disable",
@@ -203,38 +223,50 @@ pub fn auto_approved_docs_subcommands(store: DocsStoreKind) -> &'static [&'stati
 
 /// The exact command the agent runs to push the docs repo.
 pub fn docs_push_command(workspace: &Path) -> String {
-    format!("aiwf docs push {}", workspace.join(POLICY_FILE).display())
+    docs_command(workspace, "push")
+}
+
+fn docs_command(workspace: &Path, sub: &str) -> String {
+    format!("aiwf docs {sub} {}", workspace.join(POLICY_FILE).display())
 }
 
 /// Every exact `aiwf docs` command listed in `sandbox.excludedCommands`. Each one takes only the
 /// write-locked policy file path, so nothing the agent writes can steer its target repo, remote
 /// or board.
 pub fn docs_excluded_commands(workspace: &Path, store: DocsStoreKind) -> Vec<String> {
-    let policy = workspace.join(POLICY_FILE);
-    docs_subcommands(store).iter().map(|sub| format!("aiwf docs {sub} {}", policy.display())).collect()
+    docs_subcommands(store).iter().map(|sub| docs_command(workspace, sub)).collect()
 }
 
-/// The `aiwf repo add` prefix listed in `sandbox.excludedCommands` so the agent can propose adding
+/// The `aiwf repo add` pattern listed in `sandbox.excludedCommands` so the agent can propose adding
 /// a missing repo to `aiwf.yaml` and syncing it in one step. Unlike `aiwf docs`, the guard never
-/// auto-approves this command, so Claude Code always asks the engineer to approve the exact URL.
+/// auto-approves this command, so it gets an `ask` rule and the engineer approves the exact URL.
+/// Without the trailing ` *`, Claude Code would match only the command with no arguments.
 pub fn repo_add_command(docs: &Path) -> String {
-    format!("aiwf repo add --docs {}", docs.display())
+    format!("aiwf repo add --docs {} *", docs.display())
 }
 
-/// The `aiwf repo create` prefix listed in `sandbox.excludedCommands` so the agent can propose
+/// The `aiwf repo create` pattern listed in `sandbox.excludedCommands` so the agent can propose
 /// creating a new GitHub repo (private by default) via `gh`, adding it to `aiwf.yaml`, and syncing
-/// it in one step. Never auto-approved by the guard, so Claude Code always prompts the engineer.
+/// it in one step. Asks the engineer first, like [`repo_add_command`].
 pub fn repo_create_command(docs: &Path) -> String {
-    format!("aiwf repo create --docs {}", docs.display())
+    format!("aiwf repo create --docs {} *", docs.display())
+}
+
+/// Patterns for every `aiwf issue` write, with and without `--docs`, under both its names. The
+/// sandbox reaches the tracker and runs its commands without a prompt, so without an `ask` rule
+/// the agent could write to the tracker unasked.
+fn tracker_write_commands() -> impl Iterator<Item = String> {
+    ["issue", "jira"].into_iter().flat_map(|name| {
+        TRACKER_WRITES.iter().flat_map(move |write| [format!("aiwf {name} {write} *"), format!("aiwf {name} * {write} *")])
+    })
 }
 
 /// The `sandbox` block. Write denials are the locked repo entries plus the files sync owns, and
-/// secret reads are the concrete files the deny patterns match, so the rules rely only on plain
+/// secret reads are the concrete files the deny patterns block, so the rules rely only on plain
 /// path denials, never on glob support. Sync regenerates it every run.
 fn sandbox(
     config: &WorkflowConfig,
-    workspace: &Path,
-    code_repos: &[PathBuf],
+    secrets: &[PathBuf],
     locked: &[LockedEntry],
     protected: &[PathBuf],
     excluded: &[String],
@@ -242,7 +274,7 @@ fn sandbox(
     let mut deny_write: Vec<String> = locked.iter().map(|entry| entry.path.display().to_string()).collect();
     deny_write.extend(protected.iter().map(|path| path.display().to_string().trim_end_matches("/**").to_owned()));
 
-    let mut deny_read: Vec<String> = secret_files(config, workspace, code_repos).iter().map(|path| path.display().to_string()).collect();
+    let mut deny_read: Vec<String> = secrets.iter().map(|path| path.display().to_string()).collect();
     deny_read.extend(PRIVATE_HOME_PATHS.iter().map(|path| (*path).to_owned()));
 
     let mut allowed_domains: Vec<String> = crate::tracker::active(config).map(|tracker| tracker.allowed_domains()).unwrap_or_default();
@@ -250,6 +282,11 @@ fn sandbox(
         && !allowed_domains.contains(&host)
     {
         allowed_domains.push(host);
+    }
+    for domain in &config.sandbox.allowed_domains {
+        if !allowed_domains.iter().any(|allowed| **allowed == **domain) {
+            allowed_domains.push(domain.to_string());
+        }
     }
 
     json!({
@@ -263,16 +300,9 @@ fn sandbox(
     })
 }
 
-/// Files in the clones that match a `deny` pattern (matched against the workspace-relative path).
-/// `.git` and the code index are skipped.
-fn secret_files(config: &WorkflowConfig, workspace: &Path, code_repos: &[PathBuf]) -> Vec<PathBuf> {
-    let mut builder = globset::GlobSetBuilder::new();
-    for pattern in &config.deny {
-        if let Ok(glob) = globset::GlobBuilder::new(pattern).literal_separator(true).build() {
-            builder.add(glob);
-        }
-    }
-    let Ok(globs) = builder.build() else { return Vec::new() };
+/// Every file in the clones, relative to the workspace and sorted. `.git` and the code index are
+/// skipped.
+fn clone_files(workspace: &Path, code_repos: &[PathBuf]) -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut stack: Vec<PathBuf> = code_repos.iter().filter(|repo| repo.is_dir()).cloned().collect();
     while let Some(dir) = stack.pop() {
@@ -285,11 +315,7 @@ fn secret_files(config: &WorkflowConfig, workspace: &Path, code_repos: &[PathBuf
             }
             match entry.file_type() {
                 Ok(kind) if kind.is_dir() => stack.push(path),
-                Ok(_) => {
-                    if path.strip_prefix(workspace).is_ok_and(|relative| globs.is_match(relative)) {
-                        found.push(path);
-                    }
-                }
+                Ok(_) => found.extend(path.strip_prefix(workspace).map(Path::to_path_buf)),
                 Err(_) => {}
             }
         }

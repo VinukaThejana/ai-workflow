@@ -2,6 +2,25 @@
 
 Each release is a `vX.Y.Z` tag. `aiwf update` installs the newest one; then run `aiwf sync` in each docs repo, so its workspace gets the new skills. A **Breaking** entry says exactly what to change in a docs repo; raise its `aiwf:` line in the same PR.
 
+## 0.10.0 (2026-12-23)
+
+Added:
+- **Project access rules** in `aiwf.yaml`: `deny` takes `!` exceptions (`"!**/.env.example"`), `sandbox.allowedDomains` opens more hosts to the shell, and `sandbox.excludedCommands` runs exact commands outside the sandbox, each after a prompt. The last two apply only in Claude Code. See `docs/REFERENCE.md` § Project access rules.
+- **Proposed access rules at setup:** `INSTALL.md` §2c has the agent scan the clones by file name, propose rules with a reason for each, and write only the ones the person picks. Existing projects can run it too.
+
+Fixed:
+- `aiwf guard` compared only the last part of a `deny` pattern, so `acme-api/secrets/**` blocked every command and `acme-api/keys/*.json` every `.json` file. It now matches the whole path.
+- `aiwf repo add` and `aiwf repo create` now run outside the sandbox as documented. Their entries matched only the command with no arguments, so a real call stayed sandboxed, ran without asking and couldn't update `aiwf.yaml`.
+- Tracker writes (`aiwf issue comment`, `transition` and `create`) now ask first in every permission mode, as documented. With the sandbox on, Claude Code ran them without a prompt.
+- Every command that runs outside the sandbox now asks first in every permission mode, unless the guard approves it. That adds `aiwf repo add`/`create` and `aiwf docs publish`.
+- A `deny` pattern without a folder (`*.pem`) now blocks files at any depth in the sandbox and Claude Code's Read tool too, not just in the guard.
+- `aiwf guard` resolves a file tool's relative path from the agent's folder, not the hook's.
+
+Changed:
+- A `deny` pattern that can't work (an invalid glob, or a path outside the workspace such as `~/x`) is now an error; it used to be ignored. `config/secrets.json` matches only at the workspace root; write `**/config/secrets.json` for every repo.
+
+Compatibility: run `aiwf sync` in each docs repo after updating; the prompt and guard fixes reach a workspace only then. Check `deny` for the two changes above. Raise the project's `aiwf:` line to `"0.10.0"` before using the new fields or `!`, since older builds reject or misread them.
+
 ## 0.9.0 (2026-12-19)
 
 Added:

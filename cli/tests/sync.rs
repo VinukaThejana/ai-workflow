@@ -552,6 +552,63 @@ fn settings_deny_secrets_and_code_repo_edits_by_absolute_path() {
 }
 
 #[test]
+fn project_access_rules_reach_the_settings() {
+    let root = tempfile::tempdir().unwrap();
+    let (docs, _) = docs_repo(root.path(), "unused");
+    let file = docs.join("aiwf.yaml");
+    let yaml = std::fs::read_to_string(&file).unwrap().replace(
+        r#"deny: ["**/.env*"]"#,
+        r#"deny: ["**/.env*", "!**/.env.example", "*.pem"]
+sandbox:
+  allowedDomains: ["*.example.com", acme.atlassian.net]
+  excludedCommands: [gh run list --repo acme/acme-api]"#,
+    );
+    std::fs::write(&file, yaml).unwrap();
+    let config = load_workflow_config(&docs).unwrap();
+    let workspace = root.path().join("ws");
+    let app = workspace.join("acme-api/app/[id]");
+    std::fs::create_dir_all(&app).unwrap();
+    for name in [".env", ".env.example", "page.ts"] {
+        std::fs::write(app.join(name), "").unwrap();
+    }
+
+    let (settings, _) = workspace_settings(&config, &workspace, &docs, Path::new("/bin/aiwf")).unwrap();
+    let list = |pointer: &str| -> Vec<&str> {
+        settings.pointer(pointer).unwrap().as_array().unwrap().iter().filter_map(|value| value.as_str()).collect()
+    };
+    let ws = workspace.display();
+
+    // Claude Code can't except a file from an absolute rule, so that rule becomes the files it
+    // still blocks. A rule with no exception stays a glob, at any depth.
+    let reads: Vec<&str> = list("/permissions/deny").into_iter().filter(|rule| rule.starts_with("Read(")).collect();
+    assert_eq!(reads, [format!("Read(/{ws}/**/*.pem)"), format!(r"Read(/{ws}/acme-api/app/\[id]/.env)")]);
+    let secrets: Vec<&str> = list("/sandbox/filesystem/denyRead").into_iter().filter(|path| !path.starts_with('~')).collect();
+    assert_eq!(secrets, [app.join(".env").display().to_string()]);
+
+    assert_eq!(list("/sandbox/network/allowedDomains"), ["acme.atlassian.net", "*.example.com"]);
+    assert!(list("/sandbox/excludedCommands").contains(&"gh run list --repo acme/acme-api"));
+    // Everything outside the sandbox asks first, except what the guard approves. So do tracker
+    // writes, which the sandbox would otherwise run without a prompt.
+    let docs = docs.display();
+    let (tracker, outside): (Vec<&str>, Vec<&str>) =
+        list("/permissions/ask").into_iter().partition(|rule| rule.starts_with("Bash(aiwf issue") || rule.starts_with("Bash(aiwf jira"));
+    for write in ["comment", "transition", "create"] {
+        for rule in [format!("Bash(aiwf issue {write} *)"), format!("Bash(aiwf issue * {write} *)"), format!("Bash(aiwf jira * {write} *)")] {
+            assert!(tracker.contains(&rule.as_str()), "missing {rule}: {tracker:#?}");
+        }
+    }
+    assert!(!tracker.iter().any(|rule| rule.contains("show") || rule.contains("list")), "reads don't ask: {tracker:#?}");
+    assert_eq!(
+        outside,
+        [
+            format!("Bash(aiwf repo add --docs {docs} *)"),
+            format!("Bash(aiwf repo create --docs {docs} *)"),
+            "Bash(gh run list --repo acme/acme-api)".to_owned(),
+        ]
+    );
+}
+
+#[test]
 fn with_the_sandbox_off_settings_keep_the_permission_rules_and_the_hook() {
     let root = tempfile::tempdir().unwrap();
     let (docs, mut config) = docs_repo(root.path(), "unused");

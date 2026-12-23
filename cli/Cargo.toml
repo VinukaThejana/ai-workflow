@@ -1,6 +1,6 @@
 [package]
 name = "aiwf"
-version = "0.9.0"
+version = "0.10.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Pandyt's requirement → PRD → spec → ticket workflow: validation, workspace sync and the agent guard hook."

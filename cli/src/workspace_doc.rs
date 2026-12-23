@@ -52,13 +52,29 @@ pub fn render_workspace_doc(config: &WorkflowConfig, workspace: &Path, docs: &Pa
         .replace("{{docs}}", &docs.display().to_string())
         .replace("{{workspace}}", &workspace.display().to_string())
         .replace("{{synced_at}}", &state.synced_at)
-        .replace("{{read_only_note}}", match config.sandbox.enabled {
-            true => "The workspace sandbox makes them read-only to you, and blocks git writes and the network.",
-            false => "Never edit them or run git writes in them; the permission rules and the guard hook refuse both. (The workspace sandbox is off for this project.)",
+        .replace("{{read_only_note}}", &match config.sandbox.enabled {
+            true => format!("The workspace sandbox makes them read-only to you, and blocks git writes and the network.{}", openings_note(config)),
+            false => "Never edit them or run git writes in them; the permission rules and the guard hook refuse both. (The workspace sandbox is off for this project.)".to_owned(),
         })
         .replace("{{tracker_note}}", &tracker_note(config))
         .replace("{{repos_table}}", repos.trim_end())
         .replace("{{layers_table}}", layers.trim_end())
+}
+
+/// What the project opens in the sandbox (`sandbox.allowedDomains` and `excludedCommands`), so the
+/// agent knows it may use them. Empty when it opens nothing.
+fn openings_note(config: &WorkflowConfig) -> String {
+    let list = |items: Vec<String>| items.iter().map(|item| format!("`{item}`")).collect::<Vec<_>>().join(", ");
+    let domains = list(config.sandbox.allowed_domains.iter().map(ToString::to_string).collect());
+    let commands = list(config.sandbox.excluded_commands.iter().map(ToString::to_string).collect());
+    let mut note = String::new();
+    if !domains.is_empty() {
+        note.push_str(&format!(" Your shell may also reach {domains}."));
+    }
+    if !commands.is_empty() {
+        note.push_str(&format!(" These run outside it once the engineer approves, only alone and exactly as written: {commands}."));
+    }
+    note
 }
 
 /// One line on the project's tracker and how to reach it.

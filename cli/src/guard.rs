@@ -14,10 +14,10 @@
 //! configures in the workspace settings (see [`crate::settings`]) and the OS enforces.
 
 use crate::config::CONFIG_FILE;
+use crate::deny::DenyRules;
 use crate::schema::DocsStoreKind;
 use crate::paths::{expand_home, resolve};
 use crate::settings::{POLICY_FILE, PRIVATE_HOME_PATHS, WRITABLE_IN_REPO, auto_approved_docs_subcommands};
-use globset::{Glob, GlobMatcher};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -43,7 +43,7 @@ pub struct GuardPolicy {
     /// Where the documents live (`docs.store`). Policies written before 0.7 are git.
     #[serde(default, skip_serializing_if = "is_git")]
     pub docs_store: DocsStoreKind,
-    /// Glob patterns from `aiwf.yaml` `deny`, e.g. `**/.env*`.
+    /// The `deny` patterns from `aiwf.yaml`, in order ([`crate::deny`]).
     pub deny: Vec<String>,
 }
 
@@ -109,19 +109,14 @@ pub fn judge(command: &str, cwd: &Path, policy: &GuardPolicy) -> Verdict {
 
 /// Returns why `command` is refused, or `None` if it may run. `cwd` resolves relative paths.
 pub fn check_command(command: &str, cwd: &Path, policy: &GuardPolicy) -> Option<String> {
-    let deny: Vec<GlobMatcher> = policy
-        .deny
-        .iter()
-        .filter_map(|pattern| Glob::new(pattern.rsplit('/').next().unwrap_or(pattern)).ok())
-        .map(|glob| glob.compile_matcher())
-        .collect();
+    let deny = DenyRules::new(&policy.deny);
 
     SEGMENT_SPLIT
         .split(command)
         .map(tokenize)
         .find_map(|words| {
             check_git(&words, cwd, policy)
-                .or_else(|| check_secrets(&words, &deny, policy))
+                .or_else(|| check_secrets(&words, cwd, &deny, policy))
                 .or_else(|| check_mutation(&words, cwd, policy))
         })
 }
@@ -246,10 +241,19 @@ fn branch_writes(args: &[String]) -> bool {
     args.iter().any(|arg| BRANCH_WRITE_FLAGS.contains(&arg.as_str()) || (!listing && !arg.starts_with('-')))
 }
 
-fn check_secrets(words: &[String], deny: &[GlobMatcher], policy: &GuardPolicy) -> Option<String> {
-    words.iter().find_map(|word| {
-        let name = Path::new(word.trim_start_matches(['<', '>'])).file_name()?.to_str()?;
-        deny.iter().any(|glob| glob.is_match(name)).then(|| {
+/// Whether the `deny` list blocks `path`, taken relative to the workspace when it's inside it.
+fn denied(path: &Path, deny: &DenyRules, policy: &GuardPolicy) -> bool {
+    deny.blocks(path.strip_prefix(&policy.workspace).unwrap_or(path))
+}
+
+fn check_secrets(words: &[String], cwd: &Path, deny: &DenyRules, policy: &GuardPolicy) -> Option<String> {
+    words.iter().enumerate().find_map(|(index, word)| {
+        let path = Path::new(word.trim_start_matches(['<', '>']));
+        path.file_name()?;
+        // The program and its flags aren't files in `cwd`: they're matched as written, or every
+        // command run inside a denied folder would be refused.
+        let path = if index == 0 || word.starts_with('-') { path.to_path_buf() } else { resolve(cwd, path) };
+        denied(&path, deny, policy).then(|| {
             format!(
                 "'{word}' matches a protected path ({}). Secrets and dumps stay out of the agent's context.",
                 policy.deny.join(", ")
@@ -277,6 +281,8 @@ fn check_mutation(words: &[String], cwd: &Path, policy: &GuardPolicy) -> Option<
 
 /// `aiwf issue` subcommands that only read the tracker.
 const TRACKER_READS: &[&str] = &["show", "list"];
+/// The ones that write to it. [`crate::settings`] makes Claude Code ask before each.
+pub(crate) const TRACKER_WRITES: &[&str] = &["comment", "transition", "create"];
 /// aiwf subcommands that only read, or (sync) refresh the workspace.
 const AIWF_APPROVED: &[&str] = &["validate", "hash", "citations", "drift", "sync"];
 /// codegraph subcommands that only query the index.
@@ -389,24 +395,21 @@ fn plain_words(segment: &str) -> Option<Vec<String>> {
     (!words.is_empty() && !assignment).then_some(words)
 }
 
+/// Resolves a file tool's path against the agent's `cwd`, expanding a leading `~`.
+fn resolve_home(cwd: &Path, raw_path: &str) -> PathBuf {
+    if raw_path.starts_with('~') { expand_home(raw_path) } else { resolve(cwd, Path::new(raw_path)) }
+}
+
 /// Checks whether reading `raw_path` from `cwd` is blocked by `policy.deny` or private home paths.
 pub fn check_read_path(raw_path: &str, cwd: &Path, policy: &GuardPolicy) -> Option<String> {
-    let target = resolve(cwd, &expand_home(raw_path));
+    let target = resolve_home(cwd, raw_path);
     for private in PRIVATE_HOME_PATHS {
         let dir = expand_home(private);
         if target.starts_with(&dir) {
             return Some(format!("'{raw_path}' is inside private path {private}, which stays out of the agent's context."));
         }
     }
-    let deny: Vec<GlobMatcher> = policy
-        .deny
-        .iter()
-        .filter_map(|pattern| Glob::new(pattern.rsplit('/').next().unwrap_or(pattern)).ok())
-        .map(|glob| glob.compile_matcher())
-        .collect();
-    if let Some(name) = target.file_name().and_then(|n| n.to_str())
-        && deny.iter().any(|glob| glob.is_match(name))
-    {
+    if denied(&target, &DenyRules::new(&policy.deny), policy) {
         return Some(format!(
             "'{raw_path}' matches a protected path ({}). Secrets and dumps stay out of the agent's context.",
             policy.deny.join(", ")
@@ -418,7 +421,7 @@ pub fn check_read_path(raw_path: &str, cwd: &Path, policy: &GuardPolicy) -> Opti
 /// Checks whether writing or editing `raw_path` from `cwd` is blocked (code repos except
 /// `.codegraph/`, protected workspace/docs files, or paths outside workspace and docs).
 pub fn check_write_path(raw_path: &str, cwd: &Path, policy: &GuardPolicy) -> Option<String> {
-    let target = resolve(cwd, &expand_home(raw_path));
+    let target = resolve_home(cwd, raw_path);
 
     for repo in &policy.code_repos {
         if target.starts_with(repo) {
@@ -585,7 +588,7 @@ fn judge_file_write(path: Option<&str>, cwd: &Path, policy: &GuardPolicy) -> Ver
     if let Some(reason) = check_write_path(path, cwd, policy) {
         return Verdict::Block(reason);
     }
-    let resolved = resolve(cwd, &expand_home(path));
+    let resolved = resolve_home(cwd, path);
     if resolved.starts_with(&policy.docs) || resolved == policy.workspace.join(crate::docs::PR_DRAFT_FILE) {
         Verdict::Approve
     } else {

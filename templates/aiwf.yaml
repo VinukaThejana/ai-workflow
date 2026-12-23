@@ -121,11 +121,26 @@ tracker:
 # Linux needs bubblewrap and socat installed; macOS needs nothing extra. Set `enabled: false`
 # only while trialling the workflow: the permission rules and the guard hook still apply, and
 # `aiwf doctor` warns.
+#   allowedDomains     optional: hosts the shell may reach besides the tracker's and docs
+#                      store's. `example.com` is that host only; `*.example.com` is its
+#                      subdomains. Anything the agent can read, it can send to these hosts.
+#   excludedCommands   optional: exact commands that run outside the sandbox, with your
+#                      credentials and network. No wildcards. Claude Code asks before each run.
+#                      Never list one that runs files the agent can write (`make`, `npm run`,
+#                      `bash x.sh`): that lets it run anything.
+# Both work only in Claude Code. They add to what sync allows and can't lift its fixed
+# protections (read-only code repos, `~/.ssh` and other credentials, aiwf's own files).
 sandbox:
   enabled: true
+  # allowedDomains: ["docs.example.com"]
+  # excludedCommands: ["gh run list --repo example-org/example-api"]
 
 # Files the agent must never read in the workspace: secrets, and data dumps that may hold
-# customer data. Glob patterns, matched in every repo.
+# customer data. Patterns work like .gitignore lines, from the workspace folder: `*.pem` matches
+# in every repo at any depth, `example-api/secrets/**` only there. A quoted `!` line after a
+# pattern makes an exception, and the last match wins, e.g.:
+#   - "!**/.env.example"
+#   - "!example-entities/migrations/**"
 deny:
   - "**/.env*"
   - "**/*.dump"

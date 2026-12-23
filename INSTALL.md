@@ -17,6 +17,7 @@ Ask the person one question (unless they already told you in their prompt): are 
 - **Honor any platforms they already named.** If the person asked for a specific combination — e.g. *"Kan for docs and Jira for tickets"*, *"both on Kan"*, *"Kan Project Documents for docs"*, *"both on Jira"*, *"Confluence for docs and Jira for tickets"*, *"all GitHub"*, *"both on Linear"*, or *"all local"* — treat those choices as already made and confirm them in §2b instead of asking from scratch.
 - **Joining:** also ask for the docs repo's SSH URL (or their shared `aiwf.yaml` if docs live in Kan (cards or Project Documents), Jira, Confluence, Linear, GitHub Issues or locally), the project's name, and whether the project lead has given them access to its repos.
 - **Starting:** the project's decisions come in §2b.
+- **Reviewing the access rules** of a project that's already set up: go straight to §2c.
 
 - **Done when** you know the case, and for joining, where the docs repo / `aiwf.yaml` comes from.
 
@@ -150,7 +151,7 @@ Match what the person asked for (or help them pick one):
      ```
    Fill `aiwf.yaml` with the step 1 decisions; its comments explain every field. Replace `tracker: { kind: none }` with the chosen tracker block (or keep `kind: none`). Make sure the **Person** has set any required tokens/email (§1 step 6) in their own shell profile. The untouched template already passes `aiwf validate`, so validation alone doesn't prove you're done.
    - **Done when** no `example` value is left outside commented examples, `aiwf validate` reports 0 errors, and `aiwf doctor` reports 0 `fail` lines (reaches every repo, the tracker, and the docs store).
-3. **Sync,** as in §2a step 3 (`aiwf sync`).
+3. **Sync,** as in §2a step 3 (`aiwf sync`), then **propose the access rules** (§2c): what the agent may read, reach and run depends on what's in the clones.
 4. **Write the architecture map.** Fill in the `ARCHITECTURE.md` skeleton, with detail in `architecture/<topic>.md`. Keep its seven `##` sections: the skills look them up by heading. Draft it from the code in the workspace, using CodeGraph (`codegraph explore -p <workspace>/<repo> "…"`: `-p` takes the clone's path). Cite each claim as `repo/path:line`, and record each repo's synced commit under `mappedAt:` in the header (from `<workspace>/.aiwf/state.json`).
    **Person:** they review every hard rule. They know facts the code doesn't show, such as which environment serves real customers.
    - **Done when** `aiwf citations` reports 0 errors, `aiwf validate` gives no `ARCHITECTURE.md` warning, and the person has approved the hard rules.
@@ -164,6 +165,21 @@ Match what the person asked for (or help them pick one):
 7. **Finish the GitHub setup (`docs.store: git` only):** `docs/docs-repo-setup.md` §2 to §4: the CI deploy key, CODEOWNERS teams, then branch protection. Ask before each command. If the person isn't an admin of ai-workflow, the deploy key's public half goes to Vinuka (**Person**). If GitHub refuses branch protection because of the plan, tell the person and move on.
    - **Done when** the CI check passes on GitHub (`gh workflow run docs-check --repo <owner>/<name>`, then `gh run watch`), and protection is on or the person knows why not.
 8. **Hand off** (below).
+
+## 2c. Proposing the access rules
+
+You scan the clones and propose rules; the person chooses. The rules live in `aiwf.yaml`, so they apply to the whole team. Its comments and `docs/REFERENCE.md` § Project access rules explain the fields. Work from the docs folder: in the workspace, `aiwf.yaml` is write-locked.
+
+1. **Scan by name.** List every clone's tracked files with `git -C <workspace>/<repo> ls-files`. Open only READMEs, package manifests and CI workflows. Judge every other file by its name, including the ones you'll propose as exceptions. Look for:
+   - **Block:** secrets and customer data that `deny` misses, e.g. private keys and keystores, credential JSON, Terraform state and `.tfvars`, database dumps, data exports.
+   - **Exception:** harmless files that `deny` blocks and specs need, e.g. `.env.example`, or the committed SQL migrations that `**/*.sql` catches.
+   - **Opening** (only with `sandbox.enabled: true`): a host whose docs the agent needs while writing specs (`allowedDomains`), or a read-only command that needs the person's login (`excludedCommands`), e.g. `gh run list --repo <owner>/<repo>`.
+   - **Done when** every repo in `aiwf.yaml` is scanned, or named to the person as skipped by sync.
+2. **Propose.** Show one numbered table: the rule, its kind, the file that prompted it (`repo/path`), and your recommendation. Every rule needs such a file. Recommend blocks and exceptions; mark every opening "off unless you need it", and say what it exposes: a host can be sent anything the agent can read, and a command runs with the person's credentials.
+   **Person:** accepts, edits or drops each rule. "Yes" accepts only the recommended ones. For each exception, they confirm the file holds no real secrets or customer data.
+   - **Done when** every row has an answer.
+3. **Apply.** Write only the accepted rules to `aiwf.yaml`, each with its reason as a comment, and exceptions after the pattern they reopen. Set `aiwf:` to your `aiwf --version`, since older builds misread these rules. Run `aiwf validate`, then `aiwf sync`. In a project that's already set up, share the change the way its `docs.store` does: a PR for `git`, otherwise the person sends teammates the new `aiwf.yaml`.
+   - **Done when** validate reports 0 errors, and in `<workspace>/.claude/settings.json` the `Read` rules under `permissions.deny` cover every file you blocked and none you excepted.
 
 ## Hand-off
 

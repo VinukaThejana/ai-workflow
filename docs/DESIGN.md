@@ -163,7 +163,7 @@ Nothing depends on these paths: every command takes the docs repo's path, and `w
 
 | Path | Purpose |
 |---|---|
-| `aiwf.yaml` | Project id, workspace default, `docs.baseBranch`, repos (canonical remote, base branch, role, language), layers (repos, contract format, surface, labels), the issue tracker (`tracker:` by `kind`: jira, kan, linear, github or none; or the legacy `jira:`), deny patterns |
+| `aiwf.yaml` | Project id, workspace default, `docs.baseBranch`, repos (canonical remote, base branch, role, language), layers (repos, contract format, surface, labels), the issue tracker (`tracker:` by `kind`: jira, kan, linear, github or none; or the legacy `jira:`), access rules (`deny` patterns with `!` exceptions, and what `sandbox:` opens) |
 | `ARCHITECTURE.md` | The architecture map's **core**, read every session: how to use the map, what the product is, **Hard rules**, **Money**, **Data model and ownership**, **How services communicate**, **Clients**, **Where things live**, **Known contradictions**. Skills find sections by heading. A `mappedAt` header pins the commits it was mapped at |
 | `architecture/*.md` | Detail the core points to, read when a change touches that area (Ting: money, data, comms, clients, identity, infra, recipes, plus a dated release-status file). Facts cite `repo/path`; Confluence-only or inferred facts are marked; lists a repo owns are pointed to, not copied |
 | `prds/<area>/prd.md` | One PRD per feature area, amended over time |
