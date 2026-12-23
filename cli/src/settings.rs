@@ -36,9 +36,9 @@ pub const POLICY_FILE: &str = ".aiwf/guard.json";
 /// - no unsandboxed fallback, and no bypass-permissions mode. The exceptions are the exact
 ///   `aiwf docs <sync|fetch|pull|push|pr|pr-view> <policy>` calls ([`crate::docs`]; with a
 ///   remote docs store, `<sync|fetch|pull|push|publish>`, [`crate::docs_store`]) and
-///   `aiwf repo <add|create> --docs <docs>` ([`crate::repo`], never auto-approved, so Claude Code
-///   always asks the engineer to confirm the exact repo before running), and the project's
-///   `sandbox.excludedCommands`, each with an `ask` rule;
+///   `aiwf repo <add|create> --docs <docs> …` ([`crate::repo`]), and the project's
+///   `sandbox.excludedCommands`. Each one the guard doesn't approve has an `ask` rule, so the
+///   engineer confirms the exact command;
 /// - no prompts for sandboxed commands (`autoAllowBashIfSandboxed`): the sandbox is what keeps
 ///   them in bounds.
 ///
@@ -118,20 +118,22 @@ pub fn workspace_settings(
         .chain(protected.iter().map(|path| format!("Edit(/{})", path.display())))
         .collect();
 
-    let sandbox = match config.sandbox.enabled {
-        true => {
-            let mut excluded = docs_excluded_commands(workspace, store);
-            excluded.push(repo_add_command(&docs));
-            excluded.push(repo_create_command(&docs));
-            excluded.extend(config.sandbox.excluded_commands.iter().map(ToString::to_string));
-            sandbox(config, &secrets, &locked, &protected, &excluded)
-        }
-        false => json!({ "enabled": false }),
-    };
+    let mut excluded = docs_excluded_commands(workspace, store);
+    excluded.extend([repo_add_command(&docs), repo_create_command(&docs)]);
+    excluded.extend(config.sandbox.excluded_commands.iter().map(ToString::to_string));
 
     // An excluded command goes through the permission mode, which may run it unasked. An `ask`
-    // rule prompts even in auto mode, and whatever an allow rule or a hook says.
-    let ask: Vec<String> = config.sandbox.excluded_commands.iter().map(|command| format!("Bash({command})")).collect();
+    // rule prompts even in auto mode, and whatever an allow rule or a hook says, so every one
+    // the guard doesn't approve gets one.
+    let approved: Vec<String> =
+        auto_approved_docs_subcommands(store).iter().map(|sub| docs_command(workspace, sub)).collect();
+    let ask: Vec<String> =
+        excluded.iter().filter(|command| !approved.contains(command)).map(|command| format!("Bash({command})")).collect();
+
+    let sandbox = match config.sandbox.enabled {
+        true => sandbox(config, &secrets, &locked, &protected, &excluded),
+        false => json!({ "enabled": false }),
+    };
 
     let quote = |path: &Path| serde_json::to_string(&path.display().to_string()).expect("a string serializes");
     let command = format!("{} guard {}", quote(guard_binary), quote(&workspace.join(POLICY_FILE)));
@@ -216,29 +218,33 @@ pub fn auto_approved_docs_subcommands(store: DocsStoreKind) -> &'static [&'stati
 
 /// The exact command the agent runs to push the docs repo.
 pub fn docs_push_command(workspace: &Path) -> String {
-    format!("aiwf docs push {}", workspace.join(POLICY_FILE).display())
+    docs_command(workspace, "push")
+}
+
+fn docs_command(workspace: &Path, sub: &str) -> String {
+    format!("aiwf docs {sub} {}", workspace.join(POLICY_FILE).display())
 }
 
 /// Every exact `aiwf docs` command listed in `sandbox.excludedCommands`. Each one takes only the
 /// write-locked policy file path, so nothing the agent writes can steer its target repo, remote
 /// or board.
 pub fn docs_excluded_commands(workspace: &Path, store: DocsStoreKind) -> Vec<String> {
-    let policy = workspace.join(POLICY_FILE);
-    docs_subcommands(store).iter().map(|sub| format!("aiwf docs {sub} {}", policy.display())).collect()
+    docs_subcommands(store).iter().map(|sub| docs_command(workspace, sub)).collect()
 }
 
-/// The `aiwf repo add` prefix listed in `sandbox.excludedCommands` so the agent can propose adding
+/// The `aiwf repo add` pattern listed in `sandbox.excludedCommands` so the agent can propose adding
 /// a missing repo to `aiwf.yaml` and syncing it in one step. Unlike `aiwf docs`, the guard never
-/// auto-approves this command, so Claude Code always asks the engineer to approve the exact URL.
+/// auto-approves this command, so it gets an `ask` rule and the engineer approves the exact URL.
+/// Without the trailing ` *`, Claude Code would match only the command with no arguments.
 pub fn repo_add_command(docs: &Path) -> String {
-    format!("aiwf repo add --docs {}", docs.display())
+    format!("aiwf repo add --docs {} *", docs.display())
 }
 
-/// The `aiwf repo create` prefix listed in `sandbox.excludedCommands` so the agent can propose
+/// The `aiwf repo create` pattern listed in `sandbox.excludedCommands` so the agent can propose
 /// creating a new GitHub repo (private by default) via `gh`, adding it to `aiwf.yaml`, and syncing
-/// it in one step. Never auto-approved by the guard, so Claude Code always prompts the engineer.
+/// it in one step. Asks the engineer first, like [`repo_add_command`].
 pub fn repo_create_command(docs: &Path) -> String {
-    format!("aiwf repo create --docs {}", docs.display())
+    format!("aiwf repo create --docs {} *", docs.display())
 }
 
 /// The `sandbox` block. Write denials are the locked repo entries plus the files sync owns, and

@@ -587,7 +587,16 @@ sandbox:
 
     assert_eq!(list("/sandbox/network/allowedDomains"), ["acme.atlassian.net", "*.example.com"]);
     assert!(list("/sandbox/excludedCommands").contains(&"gh run list --repo acme/acme-api"));
-    assert_eq!(list("/permissions/ask"), ["Bash(gh run list --repo acme/acme-api)"]);
+    // Everything outside the sandbox asks first, except what the guard approves.
+    let docs = docs.display();
+    assert_eq!(
+        list("/permissions/ask"),
+        [
+            format!("Bash(aiwf repo add --docs {docs} *)"),
+            format!("Bash(aiwf repo create --docs {docs} *)"),
+            "Bash(gh run list --repo acme/acme-api)".to_owned(),
+        ]
+    );
 }
 
 #[test]

@@ -430,6 +430,9 @@ fn the_sandbox_reaches_the_docs_host_runs_kan_docs_commands_outside_and_locks_th
     for sub in ["sync", "fetch", "pull", "push", "publish"] {
         assert!(excluded.contains(&format!("aiwf docs {sub} /ws/acme/.aiwf/guard.json").as_str()), "{sub}: {excluded:?}");
     }
+    // Publishing rewrites the team's records, so it asks in every mode; reading them doesn't.
+    let ask = settings["permissions"]["ask"].to_string();
+    assert!(ask.contains("Bash(aiwf docs publish /ws/acme/.aiwf/guard.json)") && !ask.contains("aiwf docs pull"), "{ask}");
     let locked = docs.join(".aiwf").display().to_string();
     assert!(settings["sandbox"]["filesystem"]["denyWrite"].as_array().unwrap().iter().any(|path| path.as_str() == Some(&locked)));
     assert_eq!((policy.docs_store, policy.docs_base_branch.as_str()), (aiwf::schema::DocsStoreKind::Kan, ""));
