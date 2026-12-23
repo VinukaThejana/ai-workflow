@@ -2,7 +2,7 @@
 
 Each release is a `vX.Y.Z` tag. `aiwf update` installs the newest one; then run `aiwf sync` in each docs repo, so its workspace gets the new skills. A **Breaking** entry says exactly what to change in a docs repo; raise its `aiwf:` line in the same PR.
 
-## Unreleased
+## 0.10.0 (2026-12-23)
 
 Added:
 - **Project access rules** in `aiwf.yaml`: `deny` takes `!` exceptions (`"!**/.env.example"`), `sandbox.allowedDomains` opens more hosts to the shell, and `sandbox.excludedCommands` runs exact commands outside the sandbox, each after a prompt. The last two apply only in Claude Code. See `docs/REFERENCE.md` § Project access rules.
@@ -19,7 +19,7 @@ Fixed:
 Changed:
 - A `deny` pattern that can't work (an invalid glob, or a path outside the workspace such as `~/x`) is now an error; it used to be ignored. `config/secrets.json` matches only at the workspace root; write `**/config/secrets.json` for every repo.
 
-Compatibility: raise the project's `aiwf:` line before using the new fields or `!`, since older builds reject or misread them.
+Compatibility: run `aiwf sync` in each docs repo after updating; the prompt and guard fixes reach a workspace only then. Check `deny` for the two changes above. Raise the project's `aiwf:` line to `"0.10.0"` before using the new fields or `!`, since older builds reject or misread them.
 
 ## 0.9.0 (2026-12-19)
 
