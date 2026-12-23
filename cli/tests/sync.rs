@@ -587,10 +587,19 @@ sandbox:
 
     assert_eq!(list("/sandbox/network/allowedDomains"), ["acme.atlassian.net", "*.example.com"]);
     assert!(list("/sandbox/excludedCommands").contains(&"gh run list --repo acme/acme-api"));
-    // Everything outside the sandbox asks first, except what the guard approves.
+    // Everything outside the sandbox asks first, except what the guard approves. So do tracker
+    // writes, which the sandbox would otherwise run without a prompt.
     let docs = docs.display();
+    let (tracker, outside): (Vec<&str>, Vec<&str>) =
+        list("/permissions/ask").into_iter().partition(|rule| rule.starts_with("Bash(aiwf issue") || rule.starts_with("Bash(aiwf jira"));
+    for write in ["comment", "transition", "create"] {
+        for rule in [format!("Bash(aiwf issue {write} *)"), format!("Bash(aiwf issue * {write} *)"), format!("Bash(aiwf jira * {write} *)")] {
+            assert!(tracker.contains(&rule.as_str()), "missing {rule}: {tracker:#?}");
+        }
+    }
+    assert!(!tracker.iter().any(|rule| rule.contains("show") || rule.contains("list")), "reads don't ask: {tracker:#?}");
     assert_eq!(
-        list("/permissions/ask"),
+        outside,
         [
             format!("Bash(aiwf repo add --docs {docs} *)"),
             format!("Bash(aiwf repo create --docs {docs} *)"),

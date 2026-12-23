@@ -281,6 +281,8 @@ fn check_mutation(words: &[String], cwd: &Path, policy: &GuardPolicy) -> Option<
 
 /// `aiwf issue` subcommands that only read the tracker.
 const TRACKER_READS: &[&str] = &["show", "list"];
+/// The ones that write to it. [`crate::settings`] makes Claude Code ask before each.
+pub(crate) const TRACKER_WRITES: &[&str] = &["comment", "transition", "create"];
 /// aiwf subcommands that only read, or (sync) refresh the workspace.
 const AIWF_APPROVED: &[&str] = &["validate", "hash", "citations", "drift", "sync"];
 /// codegraph subcommands that only query the index.

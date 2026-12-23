@@ -6,7 +6,7 @@
 
 use crate::config::CONFIG_FILE;
 use crate::deny::DenyRules;
-use crate::guard::GuardPolicy;
+use crate::guard::{GuardPolicy, TRACKER_WRITES};
 use crate::paths::absolute;
 use crate::schema::{DocsStoreKind, WorkflowConfig};
 use anyhow::{Context, Result, bail};
@@ -40,7 +40,7 @@ pub const POLICY_FILE: &str = ".aiwf/guard.json";
 ///   `sandbox.excludedCommands`. Each one the guard doesn't approve has an `ask` rule, so the
 ///   engineer confirms the exact command;
 /// - no prompts for sandboxed commands (`autoAllowBashIfSandboxed`): the sandbox is what keeps
-///   them in bounds.
+///   them in bounds. Tracker writes are the exception, with `ask` rules of their own.
 ///
 /// With `sandbox.enabled: false` in `aiwf.yaml` the block is `{ "enabled": false }`, and only
 /// the permission rules and the hook below remain.
@@ -127,8 +127,13 @@ pub fn workspace_settings(
     // the guard doesn't approve gets one.
     let approved: Vec<String> =
         auto_approved_docs_subcommands(store).iter().map(|sub| docs_command(workspace, sub)).collect();
-    let ask: Vec<String> =
-        excluded.iter().filter(|command| !approved.contains(command)).map(|command| format!("Bash({command})")).collect();
+    let ask: Vec<String> = excluded
+        .iter()
+        .filter(|command| !approved.contains(command))
+        .cloned()
+        .chain(tracker_write_commands())
+        .map(|command| format!("Bash({command})"))
+        .collect();
 
     let sandbox = match config.sandbox.enabled {
         true => sandbox(config, &secrets, &locked, &protected, &excluded),
@@ -245,6 +250,15 @@ pub fn repo_add_command(docs: &Path) -> String {
 /// it in one step. Asks the engineer first, like [`repo_add_command`].
 pub fn repo_create_command(docs: &Path) -> String {
     format!("aiwf repo create --docs {} *", docs.display())
+}
+
+/// Patterns for every `aiwf issue` write, with and without `--docs`, under both its names. The
+/// sandbox reaches the tracker and runs its commands without a prompt, so without an `ask` rule
+/// the agent could write to the tracker unasked.
+fn tracker_write_commands() -> impl Iterator<Item = String> {
+    ["issue", "jira"].into_iter().flat_map(|name| {
+        TRACKER_WRITES.iter().flat_map(move |write| [format!("aiwf {name} {write} *"), format!("aiwf {name} * {write} *")])
+    })
 }
 
 /// The `sandbox` block. Write denials are the locked repo entries plus the files sync owns, and

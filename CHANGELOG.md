@@ -11,6 +11,7 @@ Added:
 Fixed:
 - `aiwf guard` compared only the last part of a `deny` pattern, so `acme-api/secrets/**` blocked every command and `acme-api/keys/*.json` every `.json` file. It now matches the whole path.
 - `aiwf repo add` and `aiwf repo create` now run outside the sandbox as documented. Their entries matched only the command with no arguments, so a real call stayed sandboxed, ran without asking and couldn't update `aiwf.yaml`.
+- Tracker writes (`aiwf issue comment`, `transition` and `create`) now ask first in every permission mode, as documented. With the sandbox on, Claude Code ran them without a prompt.
 - Every command that runs outside the sandbox now asks first in every permission mode, unless the guard approves it. That adds `aiwf repo add`/`create` and `aiwf docs publish`.
 - A `deny` pattern without a folder (`*.pem`) now blocks files at any depth in the sandbox and Claude Code's Read tool too, not just in the guard.
 - `aiwf guard` resolves a file tool's relative path from the agent's folder, not the hook's.
