@@ -16,7 +16,19 @@ I may need an SSH key on my GitHub account, and Vinuka has to give my account ac
 Ask me whenever a step needs me.
 ```
 
-**Want a specific combination of docs store and issue tracker?** Just add one sentence to that prompt — the agent reads `INSTALL.md` and configures it for you:
+**For Claude Duet and cloud sessions**, aiwf goes into a cloud environment instead, once. At [claude.ai/code](https://claude.ai/code), open **New environment**, select **Set up with Claude**, attach the `ai-workflow` repo if you can (it's private), and send this:
+
+```text
+Set up this cloud environment for aiwf: https://github.com/VinukaThejana/ai-workflow
+Read docs/cloud.md in that repo and follow "Set it up". Install the newest vX.Y.Z release
+(0.11.0 or later) in the environment's setup script, not just in this session. Ask me which
+project it's for, and which hosts and tokens its issue tracker and docs store need. Never ask me
+to paste a token into the chat.
+```
+
+Check the setup script on the card Claude shows and accept it, then start a **new** session in that environment with the project's repos attached. To do it by hand, or if Claude can't read the repo, see [docs/cloud.md](docs/cloud.md).
+
+**Want a specific combination of docs store and issue tracker?** Just add one sentence to the first prompt — the agent reads `INSTALL.md` and configures it for you:
 - *"Store docs on Kan and tickets in Jira."* (`docs.store: kan` + `tracker.kind: jira`)
 - *"Put both docs and tickets on Kan."* (`docs.store: kan` + `tracker.kind: kan`)
 - *"Keep docs as Kan Project Documents and tickets on Kan."* (`docs.store: kan-documents` + `tracker.kind: kan`)
