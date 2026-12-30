@@ -9,7 +9,7 @@ You're setting up `aiwf` on a person's machine. Work through the steps in order.
 - Leave `.env*` files, keys, tokens and credential pages unread. Secrets the person sets go in their own shell profile, never in a file you write.
 - `aiwf doctor` is the source of truth. A `fail` line names its own fix: apply it and run doctor again.
 
-Paths below use the standard layout: `~/projects/pandyt/workflow/<project>/docs` for a project's **docs repo** (`aiwf.yaml`, `ARCHITECTURE.md`, `prds/`, `specs/`), and `~/projects/pandyt/workflow/<project>/workspace` for its agent workspace. This guide sits in a clone of ai-workflow at `~/.cache/aiwf-install`; the other files it names are there too.
+Paths below use the standard layout: `~/projects/workflow/<project>/docs` for a project's **docs repo** (`aiwf.yaml`, `ARCHITECTURE.md`, `prds/`, `specs/`), and `~/projects/workflow/<project>/workspace` for its agent workspace. This guide sits in a clone of ai-workflow at `~/.cache/aiwf-install`; the other files it names are there too.
 
 ## 0. Which case
 
@@ -76,11 +76,11 @@ Ask the person one question (unless they already told you in their prompt): are 
 1. **Get the docs folder**, depending on the project's `docs.store`:
    - **Git docs repo (`store: git`, the default):**
      ```sh
-     git clone <docs repo URL> ~/projects/pandyt/workflow/<project>/docs
-     cd ~/projects/pandyt/workflow/<project>/docs
+     git clone <docs repo URL> ~/projects/workflow/<project>/docs
+     cd ~/projects/workflow/<project>/docs
      ```
-   - **Remote docs store (`store: kan | kan-documents | jira | confluence | linear | github`):** there's nothing to git-clone. Put the team's shared `aiwf.yaml` at `~/projects/pandyt/workflow/<project>/docs/aiwf.yaml` and `cd` there. Make sure the **Person** has set the store's (and tracker's) credentials from §1 step 6 in their own terminal; never paste tokens into chat. `aiwf sync` in step 3 pulls all documents automatically.
-   - **Local docs folder (`store: local`):** place the project's docs folder (containing `aiwf.yaml`) at `~/projects/pandyt/workflow/<project>/docs` and `cd` there.
+   - **Remote docs store (`store: kan | kan-documents | jira | confluence | linear | github`):** there's nothing to git-clone. Put the team's shared `aiwf.yaml` at `~/projects/workflow/<project>/docs/aiwf.yaml` and `cd` there. Make sure the **Person** has set the store's (and tracker's) credentials from §1 step 6 in their own terminal; never paste tokens into chat. `aiwf sync` in step 3 pulls all documents automatically.
+   - **Local docs folder (`store: local`):** place the project's docs folder (containing `aiwf.yaml`) at `~/projects/workflow/<project>/docs` and `cd` there.
 2. **Run `aiwf doctor`** there; inside a docs folder it checks the project too. Fix each `fail` and rerun:
    - "this project needs aiwf X or newer": run `aiwf update`.
    - bubblewrap or socat missing (Linux, sandbox on): **Person:** `sudo apt install bubblewrap socat` (or `dnf`/`pacman`).
@@ -141,13 +141,13 @@ Match what the person asked for (or help them pick one):
 2. **Initialize the docs folder.**
    - **If `docs.store: git`** (ask before `git init`):
      ```sh
-     mkdir -p ~/projects/pandyt/workflow/<project>/docs && cd $_
+     mkdir -p ~/projects/workflow/<project>/docs && cd $_
      git init -b main
      aiwf init
      ```
    - **If `docs.store` is `local`, `kan`, `kan-documents`, `jira`, `confluence`, `linear` or `github`** (no `git init`, no `.github/` CI or CODEOWNERS):
      ```sh
-     mkdir -p ~/projects/pandyt/workflow/<project>/docs && cd $_
+     mkdir -p ~/projects/workflow/<project>/docs && cd $_
      aiwf init --docs-store <local|kan|kan-documents|jira|confluence|linear|github>
      ```
    Fill `aiwf.yaml` with the step 1 decisions; its comments explain every field. Replace `tracker: { kind: none }` with the chosen tracker block (or keep `kind: none`). Make sure the **Person** has set any required tokens/email (§1 step 6) in their own shell profile. The untouched template already passes `aiwf validate`, so validation alone doesn't prove you're done.

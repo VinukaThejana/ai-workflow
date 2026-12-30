@@ -141,7 +141,7 @@ fn a_project_without_a_tracker_gets_the_offline_reference() {
     assert!(rendered.contains("by hand in Kan") && rendered.contains("**Clarification**") && rendered.contains("`BET-12`"), "{rendered}");
 }
 
-const KAN: &str = "tracker:\n  kind: kan\n  site: https://hasthiya-kan.vercel.app\n  board: u53izm228xhr\n  defaultList: Backlog\n  clarificationList: Clarification\n";
+const KAN: &str = "tracker:\n  kind: kan\n  site: https://kan.example.com\n  board: u53izm228xhr\n  defaultList: Backlog\n  clarificationList: Clarification\n";
 
 #[test]
 fn every_tracker_renders_its_own_words_into_the_reference() {

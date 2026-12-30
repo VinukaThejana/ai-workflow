@@ -229,8 +229,8 @@ fn leaves_everything_else_to_the_permission_prompt() {
         "aiwf docs pr /tmp/other-policy.json",
         "aiwf docs unknown /ws/acme/.aiwf/guard.json",
         // Adding or creating a repo always prompts the engineer to confirm the exact repo.
-        "aiwf repo add --docs /docs Edine-Services/ting-payments --language typescript",
-        "aiwf repo create --docs /docs Edine-Services/ting-payments --language typescript",
+        "aiwf repo add --docs /docs Acme-Inc/acme-payments --language typescript",
+        "aiwf repo create --docs /docs Acme-Inc/acme-payments --language typescript",
         "codegraph init",
         "cat README.md",
         // Ways to run or write something else from an approved-looking command.

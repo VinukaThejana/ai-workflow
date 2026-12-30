@@ -18,17 +18,17 @@ use std::process::ExitCode;
 const DOCS_REPO_HELP: &str = "The project's docs repo: the folder with aiwf.yaml, ARCHITECTURE.md, \
 prds/ and specs/";
 
-/// Pandyt's requirement → PRD → spec → ticket workflow.
+/// A requirement → PRD → spec → ticket workflow.
 #[derive(Parser)]
 #[command(name = "aiwf", version, after_help = "\
-DOCS_REPO is the project's docs repo, the folder with aiwf.yaml (e.g. ~/projects/pandyt/workflow/acme/docs).
+DOCS_REPO is the project's docs repo, the folder with aiwf.yaml (e.g. ~/projects/workflow/acme/docs).
 Run commands from inside it and you can leave it out.
 
 Examples:
   aiwf init                                           start a new project's aiwf.yaml
   aiwf doctor                                         check this machine only
-  aiwf doctor ~/projects/pandyt/workflow/acme/docs    also check the acme project
-  cd ~/projects/pandyt/workflow/acme/docs
+  aiwf doctor ~/projects/workflow/acme/docs    also check the acme project
+  cd ~/projects/workflow/acme/docs
   aiwf sync                                           clone or update acme's workspace
   aiwf validate                                       check acme's PRDs, specs and tickets")]
 struct Cli {
@@ -44,9 +44,9 @@ enum Cmd {
     /// files. With --user, writes your personal config template instead.
     #[command(after_help = "\
 Examples:
-  mkdir -p ~/projects/pandyt/workflow/acme/docs && cd $_
+  mkdir -p ~/projects/workflow/acme/docs && cd $_
   aiwf init                                         set up this folder as acme's docs repo
-  aiwf init ~/projects/pandyt/workflow/acme/docs    the same, from anywhere
+  aiwf init ~/projects/workflow/acme/docs    the same, from anywhere
   aiwf init                                         after `aiwf update`: refresh the CI check
   aiwf init --user                                  write ~/.config/aiwf/config.yaml to edit
 
@@ -71,7 +71,7 @@ Joining a project? Clone its docs repo instead; everything is already there.")]
     #[command(after_help = "\
 Examples:
   aiwf validate                                         from inside the docs repo
-  aiwf validate ~/projects/pandyt/workflow/acme/docs    from anywhere")]
+  aiwf validate ~/projects/workflow/acme/docs    from anywhere")]
     Validate {
         #[arg(default_value = ".", value_name = "DOCS_REPO", help = DOCS_REPO_HELP)]
         docs: PathBuf,
@@ -82,7 +82,7 @@ Examples:
     #[command(after_help = "\
 Examples:
   aiwf sync                                         from inside the docs repo
-  aiwf sync ~/projects/pandyt/workflow/acme/docs    from anywhere
+  aiwf sync ~/projects/workflow/acme/docs    from anywhere
 
 The workspace it fills is the `workspace` in that repo's aiwf.yaml (or your personal override).")]
     Sync {
@@ -117,7 +117,7 @@ The workspace it fills is the `workspace` in that repo's aiwf.yaml (or your pers
     #[command(after_help = "\
 Examples:
   aiwf doctor                                         this machine; inside a docs repo, that project too
-  aiwf doctor ~/projects/pandyt/workflow/acme/docs    also the acme project: repo access, issue tracker, workspace")]
+  aiwf doctor ~/projects/workflow/acme/docs    also the acme project: repo access, issue tracker, workspace")]
     Doctor {
         /// The project's docs repo: the folder with aiwf.yaml. Leave it out to check this
         /// machine, plus the docs repo you're in, if any.
@@ -130,7 +130,7 @@ Examples:
 Examples:
   aiwf citations                                                            everything, from inside the docs repo
   aiwf citations prds/driver-earnings/inputs/2026-11-09-AC-12-evidence.md   one document
-  aiwf citations --docs ~/projects/pandyt/workflow/acme/docs                from anywhere")]
+  aiwf citations --docs ~/projects/workflow/acme/docs                from anywhere")]
     Citations {
         #[arg(long, default_value = ".", value_name = "DOCS_REPO", help = DOCS_REPO_HELP)]
         docs: PathBuf,
@@ -159,7 +159,7 @@ SPEC is one spec inside the repo; --docs is the whole docs repo.
 Examples:
   aiwf drift AC-12                                                 from inside the docs repo, by the spec's key
   aiwf drift AC-12-evening-boost                                   the same spec, by its folder name under specs/
-  aiwf drift --docs ~/projects/pandyt/workflow/acme/docs AC-12     from anywhere")]
+  aiwf drift --docs ~/projects/workflow/acme/docs AC-12     from anywhere")]
     Drift {
         #[arg(long, default_value = ".", value_name = "DOCS_REPO", help = DOCS_REPO_HELP)]
         docs: PathBuf,
@@ -314,7 +314,7 @@ enum RepoCmd {
 Examples:
   aiwf repo add git@github.com:org/payments.git --language typescript --role backend --layer api
   aiwf repo add org/payments --language go --layer api
-  aiwf repo add --docs ~/projects/pandyt/workflow/acme/docs org/payments --branch development")]
+  aiwf repo add --docs ~/projects/workflow/acme/docs org/payments --branch development")]
     Add {
         #[arg(long, default_value = ".", value_name = "DOCS_REPO", help = DOCS_REPO_HELP)]
         docs: PathBuf,
@@ -344,11 +344,11 @@ Examples:
     #[command(after_help = "\
 Examples:
   aiwf repo create org/payments --language typescript --role backend --layer api
-  aiwf repo create --docs ~/projects/pandyt/workflow/acme/docs org/payments --description \"Payments service\" --branch development")]
+  aiwf repo create --docs ~/projects/workflow/acme/docs org/payments --description \"Payments service\" --branch development")]
     Create {
         #[arg(long, default_value = ".", value_name = "DOCS_REPO", help = DOCS_REPO_HELP)]
         docs: PathBuf,
-        /// GitHub `<owner>/<repo>` slug, e.g. `Edine-Services/ting-payments`.
+        /// GitHub `<owner>/<repo>` slug, e.g. `Acme-Inc/acme-payments`.
         slug: String,
         /// Repository visibility on GitHub.
         #[arg(long, value_enum, default_value_t = VisibilityArg::Private)]

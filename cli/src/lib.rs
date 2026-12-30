@@ -1,4 +1,4 @@
-//! `aiwf`: tooling for Pandyt's requirement → PRD → spec → ticket workflow.
+//! `aiwf`: tooling for a requirement → PRD → spec → ticket workflow.
 //!
 //! Each subcommand is backed by a module here:
 //! - `aiwf init [docs-repo] | --user`: [`init`], the docs repo scaffold, or the personal config

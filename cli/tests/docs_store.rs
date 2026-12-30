@@ -109,7 +109,7 @@ docs:
   lists: { architecture: Architecture, prds: PRDs, specs: Specs }
   approvedLabel: Approved
   draftLabel: Draft
-tracker: { kind: kan, site: https://hasthiya-kan.vercel.app, board: u53izm228xhr, defaultList: Backlog, clarificationList: Clarification }
+tracker: { kind: kan, site: https://kan.example.com, board: u53izm228xhr, defaultList: Backlog, clarificationList: Clarification }
 repos: [{ name: acme-api, remote: r, baseBranch: main, language: go }]
 layers: [{ id: api, name: API, repos: [acme-api], contract: c, surface: s }]
 ";
@@ -397,10 +397,10 @@ fn the_docs_block_is_git_unless_it_says_kan_and_each_store_refuses_the_others_fi
     assert_eq!((git.docs.store(), git.docs.base_branch().map(ToString::to_string)), (DocsStoreKind::Git, Some("develop".into())));
 
     const KAN_DOCS: &str = "docs: { store: kan, board: d0cs00000001, lists: { architecture: A, prds: P, specs: S }, approvedLabel: Approved }\n";
-    const KAN_TRACKER: &str = "tracker: { kind: kan, site: https://hasthiya-kan.vercel.app, board: u53izm228xhr, defaultList: B, clarificationList: C }\n";
+    const KAN_TRACKER: &str = "tracker: { kind: kan, site: https://kan.example.com, board: u53izm228xhr, defaultList: B, clarificationList: C }\n";
     let kan = config_with(KAN_DOCS, KAN_TRACKER).unwrap();
     assert_eq!(kan.docs.store(), DocsStoreKind::Kan);
-    assert_eq!(aiwf::docs_store::kan::host(&kan).as_deref(), Some("hasthiya-kan.vercel.app"), "the site comes from the Kan tracker");
+    assert_eq!(aiwf::docs_store::kan::host(&kan).as_deref(), Some("kan.example.com"), "the site comes from the Kan tracker");
 
     for (docs, tracker, error) in [
         (KAN_DOCS, "", "docs.site is required with `store: kan` unless `tracker.kind` is `kan`"),
@@ -421,7 +421,7 @@ fn the_sandbox_reaches_the_docs_host_runs_kan_docs_commands_outside_and_locks_th
     // No tracker: the docs site is the only host the shell reaches.
     let yaml = CONFIG
         .replace("  store: kan\n", "  store: kan\n  site: https://docs-kan.example.com\n")
-        .replace("tracker: { kind: kan, site: https://hasthiya-kan.vercel.app, board: u53izm228xhr, defaultList: Backlog, clarificationList: Clarification }\n", "");
+        .replace("tracker: { kind: kan, site: https://kan.example.com, board: u53izm228xhr, defaultList: Backlog, clarificationList: Clarification }\n", "");
     let config: aiwf::schema::WorkflowConfig = serde_norway::from_str(&yaml).unwrap();
     let ws = Path::new("/ws/acme");
     let (settings, policy) = aiwf::settings::workspace_settings(&config, ws, docs, Path::new("/bin/aiwf")).unwrap();

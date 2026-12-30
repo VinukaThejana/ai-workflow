@@ -3,7 +3,7 @@ name = "aiwf"
 version = "0.11.0"
 edition = "2024"
 rust-version = "1.88"
-description = "Pandyt's requirement → PRD → spec → ticket workflow: validation, workspace sync and the agent guard hook."
+description = "A requirement → PRD → spec → ticket workflow: validation, workspace sync and the agent guard hook."
 publish = false
 
 [[bin]]

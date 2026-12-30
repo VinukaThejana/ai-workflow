@@ -10,12 +10,12 @@ fn rewrites_by_the_longest_matching_prefix() {
     let config = user(
         r#"remoteRewrites:
   - { from: "git@github.com:", to: "https://github.com/" }
-  - { from: "git@github.com:Edine-Services/", to: "git@github.com-pandyt:Edine-Services/" }
+  - { from: "git@github.com:Acme-Inc/", to: "git@github.com-work:Acme-Inc/" }
 "#,
     );
     assert_eq!(
-        config.resolve_remote("git@github.com:Edine-Services/ting-api.git"),
-        "git@github.com-pandyt:Edine-Services/ting-api.git"
+        config.resolve_remote("git@github.com:Acme-Inc/acme-api.git"),
+        "git@github.com-work:Acme-Inc/acme-api.git"
     );
     assert_eq!(config.resolve_remote("git@github.com:other/repo.git"), "https://github.com/other/repo.git");
     assert_eq!(config.resolve_remote("https://gitlab.com/x/y.git"), "https://gitlab.com/x/y.git");

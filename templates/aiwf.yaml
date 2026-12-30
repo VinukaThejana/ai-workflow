@@ -6,13 +6,13 @@
 # CI check installs exactly this version. Raise it when the project needs a newer aiwf.
 aiwf: "{{aiwf_version}}"
 
-# Short lowercase id for the project, e.g. `ting`. Names its workspace and its personal settings.
+# Short lowercase id for the project, e.g. `acme`. Names its workspace and its personal settings.
 project: example
 
 # Where `aiwf sync` puts the agent's read-only clones of the repos below. Everyone shares this
 # default; a person can override it in their own ~/.config/aiwf/config.yaml (`workspaces:`).
 # Developers never work in these clones; they're context for the agent only.
-workspace: ~/projects/pandyt/workflow/example/workspace
+workspace: ~/projects/workflow/example/workspace
 
 {{docs_block}}
 # Every repo the agent may read. Add one entry per repo, and leave out repos it shouldn't see.

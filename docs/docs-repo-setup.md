@@ -2,7 +2,7 @@
 
 "Approved" in this workflow means `status: approved` **merged into the docs repo's base branch after review**. `aiwf validate` checks the first half; this setup enforces the second. Without it, anyone can push an "approved" document straight to the base branch.
 
-Do this once per project, after `aiwf init` and the first commit (INSTALL.md §2b). Work through the sections in order: protection comes last, because it would block the first push. Each step shows the GitHub page to use and the `gh` command that does the same; an agent runs the commands only after asking. Replace `<owner>/<repo>` with the docs repo, e.g. `Edine-Services/ting-docs`, and `main` with `docs.baseBranch` from `aiwf.yaml` if it differs.
+Do this once per project, after `aiwf init` and the first commit (INSTALL.md §2b). Work through the sections in order: protection comes last, because it would block the first push. Each step shows the GitHub page to use and the `gh` command that does the same; an agent runs the commands only after asking. Replace `<owner>/<repo>` with the docs repo, e.g. `Acme-Inc/acme-docs`, and `main` with `docs.baseBranch` from `aiwf.yaml` if it differs.
 
 ## 1. Create the repo and push
 
