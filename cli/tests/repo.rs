@@ -377,7 +377,7 @@ docs:
     prds: PRDs
     specs: Specs
   approvedLabel: Approved
-tracker: { kind: kan, site: https://hasthiya-kan.vercel.app, board: u53izm228xhr, defaultList: Backlog, clarificationList: Clarification }
+tracker: { kind: kan, site: https://kan.example.com, board: u53izm228xhr, defaultList: Backlog, clarificationList: Clarification }
 repos:
   - { name: acme-api, remote: \"git@github.com:acme/api.git\", baseBranch: main, language: go }
 layers:

@@ -13,7 +13,7 @@ const CARD: &str = "c4rd00000001";
 
 fn config() -> Kan {
     serde_norway::from_str(&format!(
-        "site: https://hasthiya-kan.vercel.app\nboard: {BOARD}\ndefaultList: Backlog\nclarificationList: Clarification\n"
+        "site: https://kan.example.com\nboard: {BOARD}\ndefaultList: Backlog\nclarificationList: Clarification\n"
     ))
     .unwrap()
 }
@@ -167,7 +167,7 @@ fn doctor_checks_the_token_the_board_and_both_configured_lists() {
         route("GET", "/users/me", 200, json!({ "id": "u1", "email": "priya@example.com", "name": null, "image": null, "hasPassword": true, "hasMagicLinkAccount": false, "apiKey": null })),
         route("GET", &format!("/boards/{BOARD}"), 200, board()),
     ]);
-    assert_eq!(client(&server).doctor().unwrap(), "signed in to hasthiya-kan.vercel.app as priya@example.com; board 'Work' (2 lists)");
+    assert_eq!(client(&server).doctor().unwrap(), "signed in to kan.example.com as priya@example.com; board 'Work' (2 lists)");
 
     let renamed = Kan { clarification_list: "Waiting".to_owned().try_into().unwrap(), ..config() };
     let error = KanClient::new(&server.url, "kan_secret", renamed).doctor().unwrap_err().to_string();

@@ -14,7 +14,7 @@ repos: [{ name: acme-api, remote: r, baseBranch: main, language: go }]
 layers: [{ id: api, name: API, repos: [acme-api], contract: c, surface: s, labels: [backend] }]
 "#;
 const JIRA: &str = "jira: { site: acme.atlassian.net, project: AC, intakeProjects: [AC], issueTypes: { epic: E, task: T, bug: B }, links: { blocks: B, defect: D }, clarificationStatus: CLARIFICATION }\n";
-const KAN: &str = "tracker: { kind: kan, site: https://hasthiya-kan.vercel.app/, board: u53izm228xhr, defaultList: Backlog, clarificationList: Clarification }\n";
+const KAN: &str = "tracker: { kind: kan, site: https://kan.example.com/, board: u53izm228xhr, defaultList: Backlog, clarificationList: Clarification }\n";
 const LINEAR: &str = "tracker: { kind: linear, team: ENG, clarificationState: Needs info }\n";
 const GITHUB: &str = "tracker: { kind: github, repo: acme/issues, clarificationLabel: needs-info }\n";
 
@@ -62,7 +62,7 @@ fn backend_fields_are_checked_like_every_other_field() {
         ("tracker: { kind: trello }\n", "unknown variant `trello`"),
         (&KAN.replace("board: u53izm228xhr", "board: U53"), "must be a Kan public id"),
         (&KAN.replace("defaultList: Backlog,", "defaultList: Backlog, colour: red,"), "unknown field `colour`"),
-        (&KAN.replace("https://hasthiya-kan.vercel.app/", "http://kan.local/api"), "must be a host like"),
+        (&KAN.replace("https://kan.example.com/", "http://kan.local/api"), "must be a host like"),
         (&GITHUB.replace("acme/issues", "acme"), "must be a GitHub repo like 'org/name'"),
         (&LINEAR.replace("team: ENG", "team: eng"), "must be a Linear team key like 'ENG'"),
     ] {
@@ -164,7 +164,7 @@ fn a_tickets_issue_key_takes_the_old_jira_key_name_and_must_be_real() {
 #[test]
 fn the_sandbox_lets_the_shell_reach_only_the_active_trackers_host() {
     for (extra, hosts) in [
-        (KAN, vec!["hasthiya-kan.vercel.app"]),
+        (KAN, vec!["kan.example.com"]),
         (LINEAR, vec!["api.linear.app"]),
         (GITHUB, vec!["api.github.com"]),
         (JIRA, vec!["acme.atlassian.net"]),

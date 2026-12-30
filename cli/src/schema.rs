@@ -705,7 +705,7 @@ pub struct Jira {
 pub struct Kan {
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
-    /// The Kan instance, e.g. `https://hasthiya-kan.vercel.app`.
+    /// The Kan instance, e.g. `https://kan.example.com`.
     pub site: Site,
     /// The board's public id, from its URL (`/boards/<id>`).
     pub board: KanId,
