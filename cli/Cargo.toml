@@ -22,7 +22,8 @@ serde_json = "1"
 serde_norway = "0.9"
 serde_path_to_error = "0.1"
 sha2 = "0.10"
-ureq = { version = "2", features = ["json"] }
+# native-certs: trust the system's certificates, which a cloud session's proxy needs.
+ureq = { version = "2", features = ["json", "native-certs"] }
 
 [dev-dependencies]
 tempfile = "3"

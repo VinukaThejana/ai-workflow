@@ -16,7 +16,19 @@ I may need an SSH key on my GitHub account, and Vinuka has to give my account ac
 Ask me whenever a step needs me.
 ```
 
-**Want a specific combination of docs store and issue tracker?** Just add one sentence to that prompt — the agent reads `INSTALL.md` and configures it for you:
+**For Claude Duet and cloud sessions**, aiwf goes into a cloud environment instead, once. At [claude.ai/code](https://claude.ai/code), open **New environment**, select **Set up with Claude**, attach the `ai-workflow` repo if you can (it's private), and send this:
+
+```text
+Set up this cloud environment for aiwf: https://github.com/VinukaThejana/ai-workflow
+Read docs/cloud.md in that repo and follow "Set it up". Install the newest vX.Y.Z release
+(0.11.0 or later) in the environment's setup script, not just in this session. Ask me which
+project it's for, and which hosts and tokens its issue tracker and docs store need. Never ask me
+to paste a token into the chat.
+```
+
+Check the setup script on the card Claude shows and accept it, then start a **new** session in that environment with the project's repos attached. To do it by hand, or if Claude can't read the repo, see [docs/cloud.md](docs/cloud.md).
+
+**Want a specific combination of docs store and issue tracker?** Just add one sentence to the first prompt — the agent reads `INSTALL.md` and configures it for you:
 - *"Store docs on Kan and tickets in Jira."* (`docs.store: kan` + `tracker.kind: jira`)
 - *"Put both docs and tickets on Kan."* (`docs.store: kan` + `tracker.kind: kan`)
 - *"Keep docs as Kan Project Documents and tickets on Kan."* (`docs.store: kan-documents` + `tracker.kind: kan`)
@@ -94,6 +106,7 @@ Good to know:
 - **Want automatic PR creation and comment reading?** Make sure GitHub CLI (`gh`) is installed and signed in (`gh auth login`; `aiwf doctor` checks this). Without `gh`, the agent still pushes and prints GitHub's create-PR link.
 - **Missing or new repo during a session?** `aiwf.yaml` stays write-locked so the agent can't weaken the sandbox or deny rules, but when a needed repo isn't in `aiwf.yaml` yet (or needs to be created on GitHub), the agent proposes `aiwf repo add` or `aiwf repo create` and asks you to approve it — creating/adding the repo, validating, cloning and indexing it in one step.
 - **Want to change what the agent may read, reach or run?** Start your agent in the docs folder and ask it to *"run `git -C ~/.cache/aiwf-install pull`, then review the access rules, following §2c of ~/.cache/aiwf-install/INSTALL.md"*. It scans the repos, proposes rules with a reason for each, and applies the ones you pick.
+- **Away from your machine?** aiwf also runs in Claude Code cloud sessions, including the ones Claude Duet starts: see [docs/cloud.md](docs/cloud.md).
 - **The build shows the spec is wrong?** Don't let the code drift from it: run `/amend <KEY>` and link the docs PR it opens from your code PR.
 - **Small change?** Each skill first sizes the work. A one-repo change of a day or less needs no documents: you build it from the ticket.
 
@@ -168,6 +181,7 @@ aiwf sync       # in each docs repo, so its workspace gets the new skills
 ## More
 
 - [docs/REFERENCE.md](docs/REFERENCE.md): every command, what `aiwf validate` checks, sync, the workspace sandbox, personal settings, releasing and developing aiwf
+- [docs/cloud.md](docs/cloud.md): using aiwf from Claude Duet and Claude Code cloud sessions
 - [docs/docs-repo-setup.md](docs/docs-repo-setup.md): putting a new docs repo on GitHub, with its CI check and branch protection
 - [docs/DESIGN.md](docs/DESIGN.md): why it works the way it does
 - [CHANGELOG.md](CHANGELOG.md)

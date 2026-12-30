@@ -117,6 +117,7 @@ ai-workflow/
 │       ├── body.rs          reads BR-n, S-n (with cited BRs) and scoped Q-n from document bodies
 │       ├── hashes.rs        requirement and spec content hashes
 │       ├── citations.rs     aiwf citations
+│       ├── cloud.rs         aiwf cloud: the workspace in a Claude Code cloud session
 │       ├── drift.rs         aiwf drift
 │       ├── sync.rs          aiwf sync: clone/fetch/fast-forward, follow base-branch changes, index, lock
 │       ├── settings.rs      the workspace's .claude/settings.json (sandbox, deny rules, hook)

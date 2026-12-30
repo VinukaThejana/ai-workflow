@@ -3,9 +3,9 @@
 //! checking them out.
 
 use crate::config::{user_config_path, workspace_path};
-use crate::git::{first_line, git_no_hooks};
+use crate::git::{first_line, git_no_hooks, remote_slug};
 use crate::paths::absolute;
-use crate::schema::{Repo, UserConfig, WorkflowConfig};
+use crate::schema::{Repo, Sandbox, UserConfig, WorkflowConfig};
 use crate::settings::{write_json, write_workspace_settings};
 use crate::skills::install_project_skills;
 use crate::workspace_doc::write_workspace_doc;
@@ -122,12 +122,20 @@ pub struct RepoState {
 /// safely leave, with a different remote, or that can't fast-forward is skipped and left
 /// untouched, so a sync can never destroy work. Remotes are cloned from `user`'s rewritten URL.
 /// `indexer` returns a warning, if any.
+///
+/// In a cloud session (`user.cloud`) the clones are the attached repos, so their `origin` and
+/// branch are the session's, and Claude Code's sandbox stays off: the VM is the boundary.
 pub fn sync_workspace(
     config: &WorkflowConfig,
     user: &UserConfig,
     docs_root: &Path,
     indexer: &dyn Fn(&Path, IndexMode) -> Option<String>,
 ) -> Result<(PathBuf, Vec<RepoResult>)> {
+    let mut config = config.clone();
+    if user.cloud {
+        config.sandbox = Sandbox { enabled: false, ..config.sandbox };
+    }
+    let config = &config;
     let workspace = workspace_path(config, user);
     std::fs::create_dir_all(workspace.join(".aiwf")).with_context(|| format!("can't create {}", workspace.display()))?;
     let _lock = SyncLock::take(&workspace)?;
@@ -182,7 +190,9 @@ fn sync_repo(workspace: &Path, repo: &Repo, user: &UserConfig) -> RepoResult {
         let dir_arg = dir.display().to_string();
         let clone = git_no_hooks(&["clone", "--quiet", "--branch", &repo.base_branch, "--", &url, &dir_arg], None);
         if !clone.ok {
-            let hint = if url == *repo.remote {
+            let hint = if user.cloud {
+                " (attach this repo to the cloud session)".to_owned()
+            } else if url == *repo.remote {
                 format!(" (if you reach GitHub through an SSH alias or HTTPS, add a remoteRewrites entry to {})", user_config_path().display())
             } else {
                 format!(" (cloned from rewritten URL {url})")
@@ -202,7 +212,12 @@ fn sync_repo(workspace: &Path, repo: &Repo, user: &UserConfig) -> RepoResult {
     if change == Change::Unchanged {
         // Accept the canonical URL too, for people who rewrite through git's own `insteadOf`.
         let origin = run(&["config", "--get", "remote.origin.url"]).out;
-        if origin != url && origin != *repo.remote {
+        // A cloud session's origin may go through its GitHub proxy, so only the repo it names counts.
+        let same_repo = || {
+            let slug = |url| remote_slug(url).map(|(owner, name)| format!("{owner}/{name}").to_lowercase());
+            user.cloud && slug(&origin).is_some_and(|found| Some(found) == slug(&repo.remote))
+        };
+        if origin != url && origin != *repo.remote && !same_repo() {
             return skipped(format!("origin is '{origin}', expected '{url}'"));
         }
         let status = run(&["status", "--porcelain"]);
@@ -212,9 +227,16 @@ fn sync_repo(workspace: &Path, repo: &Repo, user: &UserConfig) -> RepoResult {
         if !status.out.is_empty() {
             return skipped("has local changes".into());
         }
+        if user.cloud
+            && let Err(reason) = complete_clone(&dir)
+        {
+            return skipped(reason);
+        }
         let branch = run(&["branch", "--show-current"]).out;
         if branch != *repo.base_branch {
-            if let Err(reason) = follow_base_branch(&dir, &branch, &repo.base_branch) {
+            // A cloud session's own branch has no upstream: compare it with every remote branch.
+            let pushed: &[&str] = if user.cloud { &["HEAD", "--not", "--remotes=origin"] } else { &["@{upstream}..HEAD"] };
+            if let Err(reason) = follow_base_branch(&dir, &branch, &repo.base_branch, pushed) {
                 return skipped(reason);
             }
             note = Some(format!("switched from '{branch}' to '{}'", repo.base_branch));
@@ -247,14 +269,14 @@ fn sync_repo(workspace: &Path, repo: &Repo, user: &UserConfig) -> RepoResult {
 }
 
 /// Moves a clean clone from `current` to the configured `base` branch after `aiwf.yaml`
-/// changed it. Only switches when nothing can be lost: `current` tracks a remote branch and has
-/// no commits of its own, and any existing local `base` has none either. Otherwise returns the
+/// changed it. Only switches when nothing can be lost: `current` has no commits of its own (none in
+/// the `unpushed` range), and any existing local `base` has none either. Otherwise returns the
 /// reason the clone is skipped instead.
-fn follow_base_branch(dir: &Path, current: &str, base: &str) -> std::result::Result<(), String> {
+fn follow_base_branch(dir: &Path, current: &str, base: &str, unpushed: &[&str]) -> std::result::Result<(), String> {
     let refused = format!("on branch '{current}', expected '{base}'");
     let run = |args: &[&str]| git_no_hooks(args, Some(dir));
 
-    let unpushed = run(&["rev-list", "--count", "@{upstream}..HEAD"]);
+    let unpushed = run(&[&["rev-list", "--count"], unpushed].concat());
     if !unpushed.ok || unpushed.out != "0" {
         return Err(refused);
     }
@@ -269,6 +291,23 @@ fn follow_base_branch(dir: &Path, current: &str, base: &str) -> std::result::Res
         run(&["switch", "--quiet", "--track", &format!("origin/{base}")]).ok
     };
     if switched { Ok(()) } else { Err(refused) }
+}
+
+/// Fetches what a cloud session's clone may lack: every branch, and the full history that pins and
+/// drift checks read.
+fn complete_clone(dir: &Path) -> std::result::Result<(), String> {
+    let run = |args: &[&str]| git_no_hooks(args, Some(dir));
+    // A single-branch clone can't track any other branch until its refspec covers them all.
+    if !run(&["remote", "set-branches", "origin", "*"]).ok {
+        return Err("can't track every branch of origin".to_owned());
+    }
+    let mut fetch = vec!["fetch", "--quiet"];
+    if run(&["rev-parse", "--is-shallow-repository"]).out == "true" {
+        fetch.push("--unshallow");
+    }
+    fetch.extend(["origin", "+refs/heads/*:refs/remotes/origin/*"]);
+    let fetched = run(&fetch);
+    if fetched.ok { Ok(()) } else { Err(format!("fetch failed: {}", first_line(&fetched.err))) }
 }
 
 /// CodeGraph's per-clone index folder.

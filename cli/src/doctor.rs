@@ -101,7 +101,9 @@ fn check_project(docs: &Path, user: &UserConfig, user_config_path: &Path) -> Vec
     checks.extend(check_hook_binary(&config, user));
     checks.push(check_tracker(&config, user));
     checks.extend(check_docs_store(&config, user, docs));
-    if config.sandbox.enabled {
+    if user.cloud {
+        checks.push(Check::new(Status::Ok, "cloud session: the VM is the boundary, so the workspace sandbox stays off"));
+    } else if config.sandbox.enabled {
         checks.extend(sandbox_tools(Status::Fail).into_iter().filter(|check| check.status == Status::Fail));
     } else {
         checks.push(Check::new(

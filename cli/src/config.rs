@@ -1,5 +1,6 @@
 //! Loading `aiwf.yaml` (shared, per project) and the per-user config (per machine).
 
+use crate::cloud::{CloudSession, adapt_user_config, in_cloud};
 use crate::frontmatter::parse_yaml;
 use crate::issues::Issue;
 use crate::paths::expand_home;
@@ -70,14 +71,19 @@ pub fn user_config_path() -> PathBuf {
     base.join("aiwf").join("config.yaml")
 }
 
-/// Reads this person's config. A missing file means no personal settings, not an error.
+/// Reads this person's config. A missing file means no personal settings, not an error. In a cloud
+/// session it's adapted to the VM ([`adapt_user_config`]).
 pub fn load_user_config(path: &Path) -> Result<UserConfig, Issue> {
     let label = path.display().to_string();
-    match std::fs::read_to_string(path) {
-        Ok(text) => parse_yaml(&text).map_err(|message| Issue::error(label, message)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(UserConfig::default()),
-        Err(error) => Err(Issue::error(label, format!("can't be read: {error}"))),
+    let mut user: UserConfig = match std::fs::read_to_string(path) {
+        Ok(text) => parse_yaml(&text).map_err(|message| Issue::error(label, message))?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => UserConfig::default(),
+        Err(error) => return Err(Issue::error(label, format!("can't be read: {error}"))),
+    };
+    if in_cloud() {
+        adapt_user_config(&mut user, CloudSession::load(path).as_ref());
     }
+    Ok(user)
 }
 
 /// Absolute workspace path, with a leading `~` expanded. The person's own `workspaces` entry for

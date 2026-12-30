@@ -255,7 +255,7 @@ pub fn repo_create_command(docs: &Path) -> String {
 /// Patterns for every `aiwf issue` write, with and without `--docs`, under both its names. The
 /// sandbox reaches the tracker and runs its commands without a prompt, so without an `ask` rule
 /// the agent could write to the tracker unasked.
-fn tracker_write_commands() -> impl Iterator<Item = String> {
+pub(crate) fn tracker_write_commands() -> impl Iterator<Item = String> {
     ["issue", "jira"].into_iter().flat_map(|name| {
         TRACKER_WRITES.iter().flat_map(move |write| [format!("aiwf {name} {write} *"), format!("aiwf {name} * {write} *")])
     })

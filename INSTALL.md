@@ -18,6 +18,7 @@ Ask the person one question (unless they already told you in their prompt): are 
 - **Joining:** also ask for the docs repo's SSH URL (or their shared `aiwf.yaml` if docs live in Kan (cards or Project Documents), Jira, Confluence, Linear, GitHub Issues or locally), the project's name, and whether the project lead has given them access to its repos.
 - **Starting:** the project's decisions come in §2b.
 - **Reviewing the access rules** of a project that's already set up: go straight to §2c.
+- **Using aiwf from Claude Duet or a Claude Code cloud session:** go straight to §2d. Nothing is installed on the person's machine for it.
 
 - **Done when** you know the case, and for joining, where the docs repo / `aiwf.yaml` comes from.
 
@@ -180,6 +181,23 @@ You scan the clones and propose rules; the person chooses. The rules live in `ai
    - **Done when** every row has an answer.
 3. **Apply.** Write only the accepted rules to `aiwf.yaml`, each with its reason as a comment, and exceptions after the pattern they reopen. Set `aiwf:` to your `aiwf --version`, since older builds misread these rules. Run `aiwf validate`, then `aiwf sync`. In a project that's already set up, share the change the way its `docs.store` does: a PR for `git`, otherwise the person sends teammates the new `aiwf.yaml`.
    - **Done when** validate reports 0 errors, and in `<workspace>/.claude/settings.json` the `Read` rules under `permissions.deny` cover every file you blocked and none you excepted.
+
+## 2d. Cloud sessions and Claude Duet
+
+aiwf must be in the cloud environment's **setup script**, which runs before Claude Code starts. Installing it from inside a session is too late: the guard and skills wouldn't load, and the VM is thrown away.
+
+- **You're on the person's machine:** you can't create the environment. **Person:** at claude.ai/code, open **New environment**, select **Set up with Claude**, attach the `ai-workflow` repo if they can (it's private), and send:
+
+  ```text
+  Set up this cloud environment for aiwf: https://github.com/VinukaThejana/ai-workflow
+  Read docs/cloud.md in that repo and follow "Set it up". Install the newest vX.Y.Z release
+  (0.11.0 or later) in the environment's setup script, not just in this session. Ask me which
+  project it's for, and which hosts and tokens its issue tracker and docs store need. Never ask me
+  to paste a token into the chat.
+  ```
+
+- **You're setting up a cloud environment:** follow `docs/cloud.md` § Set it up, and propose the environment's setup script, network access and `AIWF_DOCS`, if it needs one. Name the token variables the person has to add, and leave the values to them. If you can't read the repo, say so instead of writing the script from memory.
+- **Done when** the person starts a **new** session in that environment with the project's repos attached, and `/ask` answers with code references.
 
 ## Hand-off
 

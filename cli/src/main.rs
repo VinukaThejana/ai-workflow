@@ -1,9 +1,12 @@
+use aiwf::cloud::{self, CloudSession, Layout};
 use aiwf::config::{CONFIG_FILE, load_user_config, load_workflow_config, user_config_path};
 use aiwf::release::{Version, install_command, latest_release, latest_release_cached};
 use aiwf::doctor::{Status, run_doctor};
 use aiwf::docs::{fetch_docs, open_or_update_pr, pull_docs, push_docs, view_pr};
 use aiwf::guard::{GuardPolicy, evaluate_hook_json};
 use aiwf::issues::Level;
+use aiwf::paths::expand_home;
+use aiwf::settings::POLICY_FILE;
 use aiwf::sync::{codegraph_indexer, sync_workspace};
 use aiwf::validate::validate_docs_repo;
 use clap::{Parser, Subcommand};
@@ -101,6 +104,12 @@ The workspace it fills is the `workspace` in that repo's aiwf.yaml (or your pers
     Repo {
         #[command(subcommand)]
         action: RepoCmd,
+    },
+    /// Run the workspace inside a Claude Code cloud session (claude.ai/code, or one Claude Duet
+    /// starts). Refuses to run anywhere else, since it changes ~/.claude/settings.json.
+    Cloud {
+        #[command(subcommand)]
+        action: CloudCmd,
     },
     /// Check this machine's setup: tools, personal config and, given a docs repo, that
     /// project's config, repo access and workspace. Run inside a docs repo, it checks that
@@ -238,6 +247,19 @@ enum DocsCmd {
         /// The workspace's `.aiwf/guard.json`, which names the docs repo.
         policy: PathBuf,
     },
+}
+
+#[derive(Subcommand)]
+enum CloudCmd {
+    /// Add the guard and the session-start hook to the VM's Claude Code settings. The cloud
+    /// environment's setup script runs it.
+    Install,
+    /// Session-start hook: find the docs repo among the attached repos, sync the workspace around
+    /// it, and tell Claude about it.
+    Start,
+    /// Pre-tool hook: `aiwf guard` with this session's policy. Refuses everything before the
+    /// first sync.
+    Guard,
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -410,6 +432,7 @@ fn main() -> ExitCode {
         Cmd::Sync { docs } => sync(&docs),
         Cmd::Guard { policy } => guard(&policy),
         Cmd::Docs { action } => docs_cmd(action),
+        Cmd::Cloud { action } => cloud_cmd(action),
         Cmd::Repo { action } => repo_cmd(action),
         Cmd::Doctor { docs } => {
             // Inside a docs repo, check that project too.
@@ -885,6 +908,14 @@ fn sync(docs: &Path) -> ExitCode {
         }
     };
 
+    if user.cloud
+        && let Err(error) = cloud::workspace_permissions(&workspace)
+            .and_then(|permissions| cloud::add_settings(&expand_home(cloud::USER_SETTINGS_FILE), &permissions))
+    {
+        eprintln!("error   can't add the workspace's permission rules to {}: {error:#}", cloud::USER_SETTINGS_FILE);
+        return ExitCode::FAILURE;
+    }
+
     println!("workspace {}\n", workspace.display());
     if std::env::current_exe().is_ok_and(|exe| exe.components().any(|part| part.as_os_str() == "target")) {
         eprintln!("warning the guard hook now points at a build folder binary; run sync from the installed aiwf (cargo install --path cli)\n");
@@ -917,6 +948,75 @@ fn sync(docs: &Path) -> ExitCode {
     }
     println!("\nnext: cd {} && <start your agent: claude | gemini | agy | codex>", workspace.display());
     if skipped > 0 || docs_problems > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+
+fn cloud_cmd(action: CloudCmd) -> ExitCode {
+    if !cloud::in_cloud() {
+        eprintln!(
+            "error   `aiwf cloud` runs only in a Claude Code cloud session (CLAUDE_CODE_REMOTE=true), because it changes {}",
+            cloud::USER_SETTINGS_FILE
+        );
+        // 2 makes Claude Code refuse the tool call, so a guard that can't run never lets one through.
+        return ExitCode::from(2);
+    }
+    match action {
+        CloudCmd::Install => cloud_install(),
+        CloudCmd::Start => {
+            let outcome = cloud_start();
+            let outcome = outcome.as_ref().map(|(workspace, report)| (workspace.as_path(), report.as_str()));
+            println!("{}", cloud::start_response(outcome.map_err(|error| format!("{error:#}"))));
+            ExitCode::SUCCESS
+        }
+        CloudCmd::Guard => match CloudSession::load(&user_config_path()) {
+            Some(session) => guard(&session.workspace.join(POLICY_FILE)),
+            None => {
+                eprintln!("workspace guard: this cloud session has no aiwf workspace yet, so no command may run");
+                ExitCode::from(2)
+            }
+        },
+    }
+}
+
+fn cloud_install() -> ExitCode {
+    let installed = std::env::current_exe()
+        .map_err(anyhow::Error::from)
+        .and_then(|binary| cloud::add_settings(&expand_home(cloud::USER_SETTINGS_FILE), &cloud::bootstrap_settings(&binary)));
+    match installed {
+        Ok(()) => {
+            println!("added the aiwf guard and session-start hook to {}", cloud::USER_SETTINGS_FILE);
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("error   {error:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Sets up the session's workspace and returns it with the sync report. The sync runs as its own
+/// `aiwf sync`, so it's the same one the engineer would run and its output stays off this hook's
+/// stdout.
+fn cloud_start() -> anyhow::Result<(PathBuf, String)> {
+    let mut input = String::new();
+    std::io::stdin().read_to_string(&mut input)?;
+    let started_in = serde_json::from_str::<serde_json::Value>(&input).ok().and_then(|value| value["cwd"].as_str().map(PathBuf::from));
+    let start = started_in.map_or_else(std::env::current_dir, Ok)?;
+    let fallback = std::env::var_os(cloud::DOCS_VAR).map(PathBuf::from);
+    let Layout { docs, workspace } = cloud::locate(&start, fallback.as_deref())?;
+
+    let config = load_workflow_config(&docs).map_err(|issue| anyhow::anyhow!("{issue}"))?;
+    if config.docs.store() == aiwf::schema::DocsStoreKind::Local {
+        anyhow::bail!("this project uses `docs.store: local`, and a cloud session's files are deleted with its VM. Use a git or remote docs store");
+    }
+    CloudSession { project: config.project.to_string(), workspace: workspace.clone() }.save(&user_config_path())?;
+
+    let output = std::process::Command::new(std::env::current_exe()?).arg("sync").arg(&docs).output()?;
+    let report = format!("{}{}", String::from_utf8_lossy(&output.stderr), String::from_utf8_lossy(&output.stdout));
+    // Skipped repos also fail a sync, and the report says why. Without a policy there's no workspace.
+    if !workspace.join(POLICY_FILE).is_file() {
+        anyhow::bail!("{}", report.trim());
+    }
+    Ok((workspace, report))
 }
 
 /// Loads a workspace's `.aiwf/guard.json`.

@@ -1,6 +1,6 @@
 use aiwf::docs::{
-    BaseStatus, GhOutput, PR_DRAFT_FILE, UpstreamStatus, fetch_docs, open_or_update_pr_with, parse_pr_draft, pull_docs,
-    push_docs, view_pr_with,
+    BaseStatus, GhOutput, PR_DRAFT_FILE, UpstreamStatus, fetch_docs, open_or_update_pr_rest_with, open_or_update_pr_with,
+    parse_pr_draft, pull_docs, push_docs, view_pr_rest_with, view_pr_with,
 };
 use aiwf::guard::GuardPolicy;
 use std::cell::RefCell;
@@ -291,6 +291,59 @@ fn pr_view_formats_status_checks_reviews_and_inline_comments() {
         "@bob** (2026-12-10): Looks close",
     ] {
         assert!(detail_out.contains(expected), "missing {expected:?} in:\n{detail_out}");
+    }
+}
+
+#[test]
+fn over_rest_a_pr_is_created_updated_and_viewed_without_graphql() {
+    let root = tempfile::tempdir().unwrap();
+    let fx = DocsFixture::new(root.path());
+    git(&fx.policy.docs, &["switch", "--quiet", "-c", "AC-12-boost"]);
+    let draft_file = fx.policy.workspace.join(PR_DRAFT_FILE);
+    let pr = r#"{"number":7,"title":"AC-12: Boost","state":"open","draft":true,"html_url":"https://github.com/acme/docs/pull/7",
+        "merged_at":null,"mergeable_state":"behind","head":{"ref":"AC-12-boost","sha":"abc"},"base":{"ref":"main","sha":"def"}}"#;
+
+    // Answers by method and path; `open` is what the PR search finds.
+    let sent = RefCell::new(Vec::<(String, serde_json::Value)>::new());
+    let github = |open: String| {
+        let sent = &sent;
+        move |args: &[&str], _: &Path, stdin: Option<&str>| {
+            let ["api", url, "-X", method, ..] = args else { panic!("not a REST call: {args:?}") };
+            let path = url.split_once("/docs/").expect("the docs repo's path").1;
+            if let Some(body) = stdin {
+                sent.borrow_mut().push((format!("{method} {path}"), serde_json::from_str(body).unwrap()));
+            }
+            match (*method, path) {
+                ("GET", "pulls") => {
+                    assert!(args.iter().any(|arg| arg.starts_with("head=") && arg.ends_with(":AC-12-boost")), "{args:?}");
+                    gh_ok(&open)
+                }
+                ("POST", "pulls") | ("PATCH" | "GET", "pulls/7") => gh_ok(pr),
+                ("GET", "pulls/7/reviews") => gh_ok(r#"[{"user":{"login":"alice"},"state":"APPROVED","body":null,"submitted_at":"2026-12-10T10:00:00Z"}]"#),
+                ("GET", "pulls/7/comments") => gh_ok(r#"[{"user":{"login":"alice"},"path":"spec.md","line":4,"body":"Cap?","created_at":"2026-12-10T10:01:00Z"}]"#),
+                ("GET", "issues/7/comments") => gh_ok(r#"[{"user":{"login":"bob"},"body":"Looks close","created_at":"2026-12-10T11:00:00Z"}]"#),
+                ("GET", "commits/abc/check-runs") => GhOutput { ok: false, not_found: false, out: String::new(), err: "HTTP 403".into() },
+                other => panic!("unexpected call: {other:?}"),
+            }
+        }
+    };
+
+    std::fs::write(&draft_file, "---\ntitle: \"AC-12: Boost\"\ndraft: true\n---\nBody\n").unwrap();
+    let created = open_or_update_pr_rest_with(&fx.policy, &github("[]".into())).unwrap();
+    assert_eq!(created, "created draft PR: https://github.com/acme/docs/pull/7");
+    assert!(!draft_file.exists());
+    let (call, body) = sent.borrow()[0].clone();
+    assert_eq!(call, "POST pulls");
+    assert_eq!(body, serde_json::json!({ "title": "AC-12: Boost", "body": "Body", "head": "AC-12-boost", "base": "main", "draft": true }));
+
+    std::fs::write(&draft_file, "---\ntitle: \"AC-12: Boost\"\ndraft: false\n---\nReady\n").unwrap();
+    let updated = open_or_update_pr_rest_with(&fx.policy, &github(format!("[{pr}]"))).unwrap();
+    assert!(updated.contains("updated PR #7") && updated.contains("mark it ready for review on GitHub"), "{updated}");
+    assert_eq!(sent.borrow()[1].0, "PATCH pulls/7");
+
+    let viewed = view_pr_rest_with(&fx.policy, &github(format!("[{pr}]"))).unwrap();
+    for expected in ["# PR #7: AC-12: Boost [draft]", "State:** OPEN", "Merge state:** BEHIND", "@alice** (APPROVED", "`spec.md:4`** (@alice", "@bob** (2026-12-10): Looks close"] {
+        assert!(viewed.contains(expected), "missing {expected:?} in:\n{viewed}");
     }
 }
 

@@ -56,3 +56,11 @@ pub fn git_no_hooks(args: &[&str], cwd: Option<&Path>) -> GitOutput {
 pub fn first_line(text: &str) -> &str {
     text.lines().next().unwrap_or_default()
 }
+
+/// The owner and name at the end of a git URL, in any form: SSH, HTTPS, or a proxy's.
+pub fn remote_slug(url: &str) -> Option<(&str, &str)> {
+    let path = url.trim_end_matches('/').trim_end_matches(".git");
+    let (rest, name) = path.rsplit_once('/')?;
+    let owner = rest.rsplit(['/', ':']).next()?;
+    (!owner.is_empty() && !name.is_empty()).then_some((owner, name))
+}

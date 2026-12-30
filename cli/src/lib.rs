@@ -10,6 +10,7 @@
 //!   [`docs_store`] (Kan cards or documents, Jira, Confluence, Linear, GitHub Issues), workspace
 //!   sync and the docs store's remote commands
 //! - `aiwf repo add …`: [`repo`], safely adds a repo to `aiwf.yaml` and syncs the workspace
+//! - `aiwf cloud <install|start|guard>`: [`cloud`], the same workspace in a Claude Code cloud session
 //! - `aiwf doctor [docs-repo]`: [`doctor`]
 //! - `aiwf citations [files]`: [`citations`], cited `repo/path:line` exist in the clones
 //! - `aiwf hash prd|spec …`: [`hashes`], the content hashes specs and tickets pin
@@ -19,6 +20,7 @@
 
 pub mod body;
 pub mod citations;
+pub mod cloud;
 pub mod config;
 pub mod deny;
 pub mod docs;
