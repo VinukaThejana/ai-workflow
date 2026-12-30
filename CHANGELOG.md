@@ -2,7 +2,7 @@
 
 Each release is a `vX.Y.Z` tag. `aiwf update` installs the newest one; then run `aiwf sync` in each docs repo, so its workspace gets the new skills. A **Breaking** entry says exactly what to change in a docs repo; raise its `aiwf:` line in the same PR.
 
-## Unreleased
+## 0.11.0 (2026-12-30)
 
 Added:
 - **Cloud sessions:** aiwf runs in Claude Code cloud sessions, including the ones Claude Duet starts. The environment's setup script runs `aiwf cloud install`; each session then builds the workspace around its attached repos, with the guard and permission rules in the VM's own Claude Code settings. The guard refuses every command until that's done. Setup and limits: `docs/cloud.md`.
