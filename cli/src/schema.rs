@@ -804,6 +804,10 @@ pub struct UserConfig {
     /// from `$AIWF_CONFLUENCE_TOKEN` (or `$AIWF_JIRA_TOKEN`), never this file.
     #[serde(default)]
     pub confluence: Option<JiraUser>,
+    /// Whether this machine is a Claude Code cloud VM ([`crate::cloud`]). Detected, never written
+    /// in the file.
+    #[serde(skip)]
+    pub cloud: bool,
 }
 
 /// Who `aiwf issue` acts as in a Jira project.

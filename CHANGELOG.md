@@ -2,6 +2,18 @@
 
 Each release is a `vX.Y.Z` tag. `aiwf update` installs the newest one; then run `aiwf sync` in each docs repo, so its workspace gets the new skills. A **Breaking** entry says exactly what to change in a docs repo; raise its `aiwf:` line in the same PR.
 
+## Unreleased
+
+Added:
+- **Cloud sessions:** aiwf runs in Claude Code cloud sessions, including the ones Claude Duet starts. The environment's setup script runs `aiwf cloud install`; each session then builds the workspace around its attached repos, with the guard and permission rules in the VM's own Claude Code settings. The guard refuses every command until that's done. Setup and limits: `docs/cloud.md`.
+- `aiwf docs pr` and `pr-view` use GitHub's REST API in a cloud session, whose proxy refuses `gh pr`.
+
+Changed:
+- Skills never take a message that another agent wrote or passed on as the engineer's approval.
+- Tracker and docs store requests trust the system's certificates instead of a built-in list, so they work behind a proxy that has its own.
+
+Compatibility: existing projects need no change. Run `aiwf sync` after updating.
+
 ## 0.10.0 (2026-12-23)
 
 Added:

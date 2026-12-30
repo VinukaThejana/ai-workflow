@@ -7,14 +7,17 @@
 //! policy, `aiwf.yaml`, and the docs repo's `.git/config` and `.git/hooks`, all write-locked by
 //! the sandbox. Git always runs with hooks disabled (`core.hooksPath=/dev/null`).
 
+use crate::cloud::in_cloud;
 use crate::frontmatter::split;
-use crate::git::{first_line, git_no_hooks};
+use crate::git::{first_line, git_no_hooks, remote_slug};
 use crate::guard::GuardPolicy;
 use crate::settings::POLICY_FILE;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// Where the agent writes a PR title and body before calling `aiwf docs pr <policy>`.
@@ -474,9 +477,10 @@ pub fn run_gh(args: &[&str], cwd: &Path, stdin: Option<&str>) -> GhOutput {
 
 /// Pushes the docs repo's current branch, then creates or updates its GitHub PR from
 /// `<workspace>/.aiwf/pr.md`. Removes `.aiwf/pr.md` after a successful create/update so an old
-/// draft isn't accidentally reused on a later branch.
+/// draft isn't accidentally reused on a later branch. A cloud session's proxy refuses GitHub's
+/// GraphQL API, which `gh pr` uses, so there it goes through REST.
 pub fn open_or_update_pr(policy: &GuardPolicy) -> Result<String> {
-    open_or_update_pr_with(policy, &run_gh)
+    if in_cloud() { open_or_update_pr_rest_with(policy, &run_gh) } else { open_or_update_pr_with(policy, &run_gh) }
 }
 
 #[derive(Deserialize)]
@@ -491,8 +495,16 @@ struct ExistingPr {
 /// Callable interface for running `gh`, injectable in tests.
 pub type GhRunner<'a> = dyn Fn(&[&str], &Path, Option<&str>) -> GhOutput + 'a;
 
-/// Testable core of [`open_or_update_pr`].
-pub fn open_or_update_pr_with(policy: &GuardPolicy, gh: &GhRunner<'_>) -> Result<String> {
+/// A docs branch that's pushed and ready for its PR.
+struct PushedBranch {
+    branch: String,
+    draft: PrDraft,
+    draft_path: PathBuf,
+    push_output: String,
+}
+
+/// Reads the PR draft and pushes the current docs branch. Refuses the base branch.
+fn push_for_pr(policy: &GuardPolicy) -> Result<PushedBranch> {
     let draft_path = policy.workspace.join(PR_DRAFT_FILE);
     let raw = std::fs::read_to_string(&draft_path).with_context(|| {
         format!(
@@ -517,6 +529,13 @@ pub fn open_or_update_pr_with(policy: &GuardPolicy, gh: &GhRunner<'_>) -> Result
 
     // Push first so the remote branch always matches HEAD before opening or editing the PR.
     let push_output = push_docs(policy)?;
+    Ok(PushedBranch { branch, draft, draft_path, push_output })
+}
+
+/// Testable core of [`open_or_update_pr`].
+pub fn open_or_update_pr_with(policy: &GuardPolicy, gh: &GhRunner<'_>) -> Result<String> {
+    let docs = policy.docs.as_path();
+    let PushedBranch { branch, draft, draft_path, push_output } = push_for_pr(policy)?;
 
     // Verify gh is installed and authenticated. If not, the push still succeeded, so return a
     // helpful fallback message containing GitHub's push link.
@@ -603,7 +622,7 @@ pub fn open_or_update_pr_with(policy: &GuardPolicy, gh: &GhRunner<'_>) -> Result
 /// Inspects the current docs branch's GitHub PR (status, CI checks, reviews, inline review
 /// comments and conversation comments), or lists open PRs when checked out on the base branch.
 pub fn view_pr(policy: &GuardPolicy) -> Result<String> {
-    view_pr_with(policy, &run_gh)
+    if in_cloud() { view_pr_rest_with(policy, &run_gh) } else { view_pr_with(policy, &run_gh) }
 }
 
 #[derive(Deserialize)]
@@ -739,20 +758,7 @@ pub fn view_pr_with(policy: &GuardPolicy, gh: &GhRunner<'_>) -> Result<String> {
         }
         let rows: Vec<OpenPrRow> = serde_json::from_str(&listed.out)
             .with_context(|| format!("unexpected JSON from `gh pr list`: {}", first_line(&listed.out)))?;
-        if rows.is_empty() {
-            return Ok("No open PRs in the docs repo.".to_owned());
-        }
-        let mut out = format!("Open PRs in docs repo (currently on base branch `{branch}`):\n");
-        for pr in rows {
-            let draft = if pr.is_draft { " [draft]" } else { "" };
-            let review = if pr.review_decision.is_empty() {
-                String::new()
-            } else {
-                format!(" ({})", pr.review_decision)
-            };
-            out.push_str(&format!("- #{} `{}`{draft}{review}: {} — {}\n", pr.number, pr.head_ref_name, pr.title, pr.url));
-        }
-        return Ok(out.trim_end().to_owned());
+        return Ok(render_open_prs(&branch, &rows));
     }
 
     let lookup = gh(
@@ -794,7 +800,25 @@ pub fn view_pr_with(policy: &GuardPolicy, gh: &GhRunner<'_>) -> Result<String> {
     } else {
         Vec::new()
     };
+    Ok(render_pr(&detail, &inline_comments))
+}
 
+/// The open docs PRs, for display on the base branch.
+fn render_open_prs(branch: &str, rows: &[OpenPrRow]) -> String {
+    if rows.is_empty() {
+        return "No open PRs in the docs repo.".to_owned();
+    }
+    let mut out = format!("Open PRs in docs repo (currently on base branch `{branch}`):\n");
+    for pr in rows {
+        let draft = if pr.is_draft { " [draft]" } else { "" };
+        let review = if pr.review_decision.is_empty() { String::new() } else { format!(" ({})", pr.review_decision) };
+        out.push_str(&format!("- #{} `{}`{draft}{review}: {} — {}\n", pr.number, pr.head_ref_name, pr.title, pr.url));
+    }
+    out.trim_end().to_owned()
+}
+
+/// One PR with its checks, reviews and comments, for display.
+fn render_pr(detail: &PrDetail, inline_comments: &[InlineComment]) -> String {
     let draft_tag = if detail.is_draft { " [draft]" } else { "" };
     let mut out = format!(
         "# PR #{}: {}{draft_tag}\n\n\
@@ -845,7 +869,7 @@ pub fn view_pr_with(policy: &GuardPolicy, gh: &GhRunner<'_>) -> Result<String> {
 
     if !inline_comments.is_empty() {
         out.push_str("\n## Inline review comments\n");
-        for comment in &inline_comments {
+        for comment in inline_comments {
             let who = comment.user.as_ref().map_or("unknown", |a| a.login.as_str());
             let loc = match comment.line.or(comment.original_line) {
                 Some(line) => format!("{}:{line}", comment.path),
@@ -865,7 +889,191 @@ pub fn view_pr_with(policy: &GuardPolicy, gh: &GhRunner<'_>) -> Result<String> {
         }
     }
 
-    Ok(out.trim_end().to_owned())
+    out.trim_end().to_owned()
+}
+
+// ---------------------------------------------------------------- PRs over GitHub's REST API
+
+/// A PR as GitHub's REST API returns it. `mergeable_state` comes only with a single PR.
+#[derive(Deserialize)]
+struct RestPr {
+    number: u64,
+    title: String,
+    state: String,
+    #[serde(default)]
+    draft: bool,
+    html_url: String,
+    merged_at: Option<String>,
+    mergeable_state: Option<String>,
+    head: RestRef,
+    base: RestRef,
+}
+
+#[derive(Deserialize)]
+struct RestRef {
+    #[serde(rename = "ref")]
+    name: String,
+    sha: String,
+}
+
+#[derive(Deserialize)]
+struct RestReview {
+    user: Option<GhAuthor>,
+    state: String,
+    body: Option<String>,
+    submitted_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RestComment {
+    user: Option<GhAuthor>,
+    body: Option<String>,
+    created_at: String,
+}
+
+#[derive(Deserialize)]
+struct RestChecks {
+    check_runs: Vec<StatusCheck>,
+}
+
+/// The docs repo on GitHub, reached with `gh api`.
+struct RestRepo<'a> {
+    owner: String,
+    name: String,
+    docs: &'a Path,
+    gh: &'a GhRunner<'a>,
+}
+
+impl<'a> RestRepo<'a> {
+    fn of(docs: &'a Path, gh: &'a GhRunner<'a>) -> Result<Self> {
+        let origin = git_no_hooks(&["config", "--get", "remote.origin.url"], Some(docs)).out;
+        let Some((owner, name)) = remote_slug(&origin) else {
+            bail!("can't tell the docs repo's GitHub owner and name from its origin '{origin}'");
+        };
+        Ok(Self { owner: owner.to_owned(), name: name.to_owned(), docs, gh })
+    }
+
+    fn call<T: DeserializeOwned>(&self, args: &[&str], path: &str, body: Option<&Value>) -> Result<T> {
+        let url = format!("repos/{}/{}/{path}", self.owner, self.name);
+        let args = [&["api", url.as_str()], args].concat();
+        let answer = (self.gh)(&args, self.docs, body.map(Value::to_string).as_deref());
+        if !answer.ok {
+            bail!("GitHub refused {path}: {}", first_line(&answer.err));
+        }
+        serde_json::from_str(&answer.out).with_context(|| format!("unexpected JSON from GitHub for {path}: {}", first_line(&answer.out)))
+    }
+
+    /// `GET path`, with `query` as `name=value` pairs that `gh` encodes.
+    fn get<T: DeserializeOwned>(&self, path: &str, query: &[&str]) -> Result<T> {
+        let mut args = vec!["-X", "GET", "-f", "per_page=100"];
+        args.extend(query.iter().flat_map(|pair| ["-f", *pair]));
+        self.call(&args, path, None)
+    }
+
+    fn send<T: DeserializeOwned>(&self, method: &str, path: &str, body: &Value) -> Result<T> {
+        self.call(&["-X", method, "--input", "-"], path, Some(body))
+    }
+
+    /// `head=` for this repo's `branch`.
+    fn head(&self, branch: &str) -> String {
+        format!("head={}:{branch}", self.owner)
+    }
+}
+
+/// [`open_or_update_pr_with`] over REST. REST can't take a PR out of draft, so it says when a
+/// person has to.
+pub fn open_or_update_pr_rest_with(policy: &GuardPolicy, gh: &GhRunner<'_>) -> Result<String> {
+    let PushedBranch { branch, draft, draft_path, .. } = push_for_pr(policy)?;
+    let repo = RestRepo::of(&policy.docs, gh)?;
+    let base = &policy.docs_base_branch;
+    let open: Vec<RestPr> = repo
+        .get("pulls", &["state=open", &repo.head(&branch), &format!("base={base}")])
+        .with_context(|| format!("pushed {branch}, but couldn't look for its PR"))?;
+
+    let result = if let Some(pr) = open.first() {
+        let path = format!("pulls/{}", pr.number);
+        let _: RestPr = repo.send("PATCH", &path, &json!({ "title": draft.title, "body": draft.body }))?;
+        let note = if draft.draft == Some(false) && pr.draft {
+            " (still a draft: mark it ready for review on GitHub, which a cloud session can't do)"
+        } else {
+            ""
+        };
+        format!("updated PR #{}{note}: {}", pr.number, pr.html_url)
+    } else {
+        let is_draft = draft.draft == Some(true);
+        let body = json!({ "title": draft.title, "body": draft.body, "head": branch, "base": base, "draft": is_draft });
+        let pr: RestPr = repo.send("POST", "pulls", &body).with_context(|| format!("pushed {branch}, but couldn't open its PR"))?;
+        format!("{}: {}", if is_draft { "created draft PR" } else { "created PR" }, pr.html_url)
+    };
+
+    let _ = std::fs::remove_file(&draft_path);
+    Ok(result)
+}
+
+/// [`view_pr_with`] over REST, which has no overall review decision: the reviews show it.
+pub fn view_pr_rest_with(policy: &GuardPolicy, gh: &GhRunner<'_>) -> Result<String> {
+    let docs = policy.docs.as_path();
+    let head = git_no_hooks(&["symbolic-ref", "--quiet", "--short", "HEAD"], Some(docs));
+    if !head.ok || head.out.is_empty() {
+        bail!("the docs repo isn't on a branch: switch to one first");
+    }
+    let branch = head.out;
+    let repo = RestRepo::of(docs, gh)?;
+
+    if branch == policy.docs_base_branch {
+        let open: Vec<RestPr> = repo.get("pulls", &["state=open"])?;
+        let rows: Vec<OpenPrRow> = open
+            .into_iter()
+            .map(|pr| OpenPrRow {
+                number: pr.number,
+                title: pr.title,
+                head_ref_name: pr.head.name,
+                is_draft: pr.draft,
+                url: pr.html_url,
+                review_decision: String::new(),
+            })
+            .collect();
+        return Ok(render_open_prs(&branch, &rows));
+    }
+
+    let matches: Vec<RestPr> = repo.get("pulls", &["state=all", &repo.head(&branch)])?;
+    let Some(found) = matches.first() else {
+        return Ok(format!("No PR exists yet for branch '{branch}'."));
+    };
+    let number = found.number;
+    let pr: RestPr = repo.get(&format!("pulls/{number}"), &[])?;
+    let reviews: Vec<RestReview> = repo.get(&format!("pulls/{number}/reviews"), &[])?;
+    let inline: Vec<InlineComment> = repo.get(&format!("pulls/{number}/comments"), &[])?;
+    let comments: Vec<RestComment> = repo.get(&format!("issues/{number}/comments"), &[])?;
+    // Checks need a permission of their own, so a PR is still shown without them.
+    let checks = repo.get(&format!("commits/{}/check-runs", pr.head.sha), &[]).map_or_else(|_| Vec::new(), |checks: RestChecks| checks.check_runs);
+
+    let detail = PrDetail {
+        number,
+        title: pr.title,
+        state: if pr.merged_at.is_some() { "MERGED".to_owned() } else { pr.state.to_uppercase() },
+        is_draft: pr.draft,
+        url: pr.html_url,
+        base_ref_name: pr.base.name,
+        head_ref_name: pr.head.name,
+        merge_state_status: pr.mergeable_state.unwrap_or_default().to_uppercase(),
+        review_decision: String::new(),
+        status_check_rollup: checks,
+        comments: comments
+            .into_iter()
+            .map(|comment| IssueComment { author: comment.user, body: comment.body.unwrap_or_default(), created_at: comment.created_at })
+            .collect(),
+        reviews: reviews
+            .into_iter()
+            .map(|review| PrReview {
+                author: review.user,
+                state: review.state,
+                body: review.body.unwrap_or_default(),
+                submitted_at: review.submitted_at.unwrap_or_default(),
+            })
+            .collect(),
+    };
+    Ok(render_pr(&detail, &inline))
 }
 
 fn ahead_behind(docs: &Path, left: &str, right: &str) -> Option<(u64, u64)> {

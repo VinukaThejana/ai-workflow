@@ -20,6 +20,7 @@ aiwf citations [files…]                   # every cited `repo/path[:line]` exi
 aiwf drift <SPEC>                         # how far the repos a spec pins have moved; which cited files changed
 aiwf guard <policy>                       # Pre-tool hook for Claude Code, Gemini CLI and Antigravity, written into the workspace by sync
 aiwf docs <subcommand> <policy>           # git: sync/fetch/pull/push/pr/pr-view; remote stores: sync/fetch/pull/publish; local: sync
+aiwf cloud <install|start|guard>          # only in a Claude Code cloud session: its setup script and hooks run these (docs/cloud.md)
 aiwf repo add [--docs DOCS_REPO] <remote> # safely add a repo to aiwf.yaml (and layers), validate, and sync
 aiwf repo create [--docs DOCS_REPO] <owner/repo> # create a new GitHub repo (private by default) via gh, add to aiwf.yaml, and sync
 aiwf issue show|list|comment|transition|create …  # issue tracker reads and writes for the skills (`aiwf jira` is the old name)
@@ -271,6 +272,8 @@ Permission deny rules repeat the read and edit limits for Claude's own Read and 
 `aiwf validate` refuses wildcards, pipes and redirects in a command, a domain as broad as `*.com`, an unusable pattern, and an exception with no pattern before it. Run `aiwf sync` after a change.
 
 **Switching it off:** `sandbox: { enabled: false }` in a project's `aiwf.yaml` makes sync write `"sandbox": { "enabled": false }`. The permission rules and the guard hook stay, and `aiwf doctor` warns. A personal `.claude/settings.local.json` in the workspace overrides what sync writes, so check it when the sandbox isn't in the state you expect.
+
+**In a cloud session** the sandbox stays off, because the VM is the boundary, and each sync also adds the permission rules to the VM's `~/.claude/settings.json`: a session with several repos reads no other settings file. See [cloud.md](cloud.md).
 
 `/workspace-sync` runs `aiwf docs sync <policy>` directly in both sandboxed and unsandboxed workspaces, refreshing the read-only code clones and fetching the docs repo in one call.
 

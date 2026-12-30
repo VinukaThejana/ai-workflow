@@ -15,7 +15,8 @@ pub(crate) struct Http {
 
 impl Http {
     pub(crate) fn new(service: &'static str, base: impl Into<String>, headers: Vec<(&'static str, String)>) -> Self {
-        let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(30)).build();
+        // A cloud session reaches the internet only through the proxy its environment names.
+        let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(30)).try_proxy_from_env(crate::cloud::in_cloud()).build();
         Self { service, base: base.into().trim_end_matches('/').to_owned(), headers, agent }
     }
 
