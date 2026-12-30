@@ -33,7 +33,7 @@ impl Visibility {
 /// Inputs to [`create_repo`].
 #[derive(Debug, Clone)]
 pub struct CreateRepoRequest {
-    /// GitHub `<owner>/<repo>` slug, e.g. `Edine-Services/ting-payments`.
+    /// GitHub `<owner>/<repo>` slug, e.g. `Acme-Inc/acme-payments`.
     pub slug: String,
     /// Repository visibility on GitHub (defaults to private).
     pub visibility: Visibility,

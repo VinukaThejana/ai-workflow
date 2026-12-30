@@ -94,13 +94,13 @@ deny:
 
 #[test]
 fn normalizes_shorthand_and_derives_names() {
-    assert_eq!(&*normalize_remote("Edine-Services/ting-payments").unwrap(), "git@github.com:Edine-Services/ting-payments.git");
+    assert_eq!(&*normalize_remote("Acme-Inc/acme-payments").unwrap(), "git@github.com:Acme-Inc/acme-payments.git");
     assert_eq!(&*normalize_remote("git@github.com:org/svc.git").unwrap(), "git@github.com:org/svc.git");
     assert_eq!(&*normalize_remote("https://github.com/org/svc.git").unwrap(), "https://github.com/org/svc.git");
     assert!(normalize_remote("--upload-pack=sh").is_err());
 
-    assert_eq!(&*derive_repo_name("git@github.com:org/ting-payments.git").unwrap(), "ting-payments");
-    assert_eq!(&*derive_repo_name("https://github.com/org/ting_mobile/").unwrap(), "ting_mobile");
+    assert_eq!(&*derive_repo_name("git@github.com:org/acme-payments.git").unwrap(), "acme-payments");
+    assert_eq!(&*derive_repo_name("https://github.com/org/acme_mobile/").unwrap(), "acme_mobile");
     assert_eq!(&*derive_repo_name("/tmp/local-svc.git").unwrap(), "local-svc");
 }
 
@@ -263,7 +263,7 @@ fn gh_ok(out: &str) -> GhOutput {
 
 #[test]
 fn validates_github_slugs_strictly() {
-    assert_eq!(parse_github_slug("Edine-Services/ting-payments").unwrap(), ("Edine-Services".into(), "ting-payments".into()));
+    assert_eq!(parse_github_slug("Acme-Inc/acme-payments").unwrap(), ("Acme-Inc".into(), "acme-payments".into()));
     for bad in ["noslash", "a/b/c", "-evil/repo", "org/-evil", "org/repo.git", "org/..", "org/a b"] {
         assert!(parse_github_slug(bad).is_err(), "should reject {bad:?}");
     }

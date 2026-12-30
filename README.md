@@ -70,7 +70,7 @@ See [docs/REFERENCE.md](docs/REFERENCE.md#docs-stores) and [docs/REFERENCE.md](d
 ## How it fits together
 
 ```
-~/projects/pandyt/workflow/<project>/
+~/projects/workflow/<project>/
 ├── docs/        the docs repo: a git repo the team shares
 │                aiwf.yaml · ARCHITECTURE.md · prds/ · specs/ (specs hold their tickets)
 └── workspace/   made by `aiwf sync`: read-only copies of every code repo, plus the skills
@@ -86,7 +86,7 @@ See [docs/REFERENCE.md](docs/REFERENCE.md#docs-stores) and [docs/REFERENCE.md](d
 
 ## Daily use
 
-1. **Open your coding agent in the workspace:** the folder `aiwf sync` printed, usually `cd ~/projects/pandyt/workflow/<project>/workspace` and start `claude`, `gemini`, `agy`, `codex`, etc.
+1. **Open your coding agent in the workspace:** the folder `aiwf sync` printed, usually `cd ~/projects/workflow/<project>/workspace` and start `claude`, `gemini`, `agy`, `codex`, etc.
 2. **Work with the skills:**
 
    | You want to… | Type | You get |
@@ -122,7 +122,7 @@ aiwf init       # set up a new project's docs repo; run it again after an update
                 # (`aiwf init --docs-store local|kan|kan-documents|jira|confluence|linear|github` for non-git docs stores)
 ```
 
-`doctor`, `sync` and `init` work on the docs repo you're in, or take its path: `aiwf sync ~/projects/pandyt/workflow/ting/docs`. `aiwf <command> --help` has examples. The full list is in the [reference](docs/REFERENCE.md#commands).
+`doctor`, `sync` and `init` work on the docs repo you're in, or take its path: `aiwf sync ~/projects/workflow/acme/docs`. `aiwf <command> --help` has examples. The full list is in the [reference](docs/REFERENCE.md#commands).
 
 ## Manual setup
 
@@ -140,15 +140,15 @@ aiwf doctor
 
 **Joining a project:**
 ```sh
-git clone <docs repo SSH URL> ~/projects/pandyt/workflow/<project>/docs
-cd ~/projects/pandyt/workflow/<project>/docs
+git clone <docs repo SSH URL> ~/projects/workflow/<project>/docs
+cd ~/projects/workflow/<project>/docs
 aiwf doctor     # fix each `fail` line it reports
 aiwf sync       # prints the workspace folder to open
 ```
 
 **Starting a project:** it takes decisions (which repos, which layers) and a first architecture map, so follow [INSTALL.md §2b](INSTALL.md#2b-starting-a-new-project) by hand or with your agent. It begins:
 ```sh
-mkdir -p ~/projects/pandyt/workflow/<project>/docs && cd $_
+mkdir -p ~/projects/workflow/<project>/docs && cd $_
 git init -b main && aiwf init
 ```
 

@@ -54,14 +54,14 @@ macro_rules! pattern_string {
 }
 
 pattern_string!(
-    /// Lowercase kebab-case id, e.g. `rider-earnings` or `ting-api`.
+    /// Lowercase kebab-case id, e.g. `rider-earnings` or `acme-api`.
     Slug, r"^[a-z0-9]+(?:-[a-z0-9]+)*$", "a kebab-case id like 'rider-earnings'"
 );
 pattern_string!(
-    /// A repo's folder name in the workspace, e.g. `ting-api` or `ting_mobile_chat`. Unlike a
+    /// A repo's folder name in the workspace, e.g. `acme-api` or `acme_mobile_chat`. Unlike a
     /// [`Slug`] it allows underscores, dots and capitals, because it must match the real repo name
-    /// (apps import siblings by relative path, like `../ting_mobile_chat`).
-    RepoName, r"^[A-Za-z0-9][A-Za-z0-9._-]*$", "a repo name like 'ting-api' or 'ting_mobile_chat'"
+    /// (apps import siblings by relative path, like `../acme_mobile_chat`).
+    RepoName, r"^[A-Za-z0-9][A-Za-z0-9._-]*$", "a repo name like 'acme-api' or 'acme_mobile_chat'"
 );
 pattern_string!(
     /// A git branch name, e.g. `main` or `release/2.0`. It can't start with `-`, so it can never

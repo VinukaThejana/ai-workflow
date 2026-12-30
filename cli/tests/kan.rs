@@ -25,7 +25,7 @@ fn client(server: &MockServer) -> KanClient {
 /// `GET /boards/{id}`: lists (with their cards, which the client ignores) and labels.
 fn board() -> serde_json::Value {
     json!({
-        "publicId": BOARD, "name": "Ting", "slug": "ting",
+        "publicId": BOARD, "name": "Work", "slug": "work",
         "labels": [{ "publicId": "lbl000backend", "name": "Backend", "colourCode": null }, { "publicId": "lbl0000mobile", "name": "mobile", "colourCode": null }],
         "lists": [
             { "publicId": "list0backlog", "name": "Backlog", "index": 0, "category": "backlog", "cards": [] },
@@ -40,8 +40,8 @@ fn card() -> serde_json::Value {
         "publicId": CARD, "title": "Evening boost", "description": "Riders earn more after 6pm.",
         "labels": [{ "publicId": "lbl000backend", "name": "Backend", "colourCode": null }],
         "list": { "publicId": "list0backlog", "name": "Backlog", "category": "backlog",
-                  "board": { "publicId": BOARD, "name": "Ting", "labels": [], "milestones": [],
-                             "workspace": { "publicId": "ws0000000001", "cardPrefix": "TING" },
+                  "board": { "publicId": BOARD, "name": "Work", "labels": [], "milestones": [],
+                             "workspace": { "publicId": "ws0000000001", "cardPrefix": "WORK" },
                              "lists": [{ "publicId": "list0backlog", "name": "Backlog", "category": "backlog" },
                                        { "publicId": "list00clarif", "name": "Clarification", "category": "unstarted" }] } },
     })
@@ -167,7 +167,7 @@ fn doctor_checks_the_token_the_board_and_both_configured_lists() {
         route("GET", "/users/me", 200, json!({ "id": "u1", "email": "priya@example.com", "name": null, "image": null, "hasPassword": true, "hasMagicLinkAccount": false, "apiKey": null })),
         route("GET", &format!("/boards/{BOARD}"), 200, board()),
     ]);
-    assert_eq!(client(&server).doctor().unwrap(), "signed in to hasthiya-kan.vercel.app as priya@example.com; board 'Ting' (2 lists)");
+    assert_eq!(client(&server).doctor().unwrap(), "signed in to hasthiya-kan.vercel.app as priya@example.com; board 'Work' (2 lists)");
 
     let renamed = Kan { clarification_list: "Waiting".to_owned().try_into().unwrap(), ..config() };
     let error = KanClient::new(&server.url, "kan_secret", renamed).doctor().unwrap_err().to_string();
@@ -210,8 +210,8 @@ fn card_keys_like_bet_7_resolve_on_the_board_and_show_as_the_friendly_key() {
     let rendered = render_issue(&kan.show("BET-7").unwrap(), "list");
     assert!(rendered.starts_with(&format!("# BET-7: Evening boost\n\nId: {CARD} · List: Backlog")), "{rendered}");
 
-    assert_eq!(kan.resolve("BET-8").unwrap_err().to_string(), "no card BET-8 on board 'Ting'");
-    assert_eq!(kan.resolve("ACME-7").unwrap_err().to_string(), "'ACME-7' isn't on board 'Ting': its cards are numbered BET-n");
+    assert_eq!(kan.resolve("BET-8").unwrap_err().to_string(), "no card BET-8 on board 'Work'");
+    assert_eq!(kan.resolve("ACME-7").unwrap_err().to_string(), "'ACME-7' isn't on board 'Work': its cards are numbered BET-n");
     assert!(kan.resolve("DRAFT-3").unwrap_err().to_string().starts_with("'DRAFT-3' isn't a Kan key"));
 }
 

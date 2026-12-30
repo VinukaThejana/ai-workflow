@@ -2,7 +2,7 @@
 
 Status: revision 4, 2026-11-05: as built after the five-reviewer review (A: sandbox and git safety; B: skill fixes; C1–C6: tiers, in-tree approval with hash pins, scoped questions, architecture map split, docs-repo setup, evidence checks). Owner: Vinuka Kodituwakku.
 
-Turns a business requirement or bug into an approved **PRD**, then a technical **spec**, then clear, independently testable **tickets** a PM can assign. It's delivered as one Rust binary, `aiwf`, that works for any Pandyt project and any coding agent (Claude Code, Gemini CLI, Antigravity, Codex, Cursor, OpenCode…). Its skills appear only inside a project's agent workspace. Ting (client Edine, GitHub `Edine-Services`) is the first project.
+Turns a business requirement or bug into an approved **PRD**, then a technical **spec**, then clear, independently testable **tickets** a PM can assign. It's delivered as one Rust binary, `aiwf`, that works for any project and any coding agent (Claude Code, Gemini CLI, Antigravity, Codex, Cursor, OpenCode…). Its skills appear only inside a project's agent workspace.
 
 ## Principles
 
@@ -105,7 +105,7 @@ Parsing fails safe: any list item under an "Open questions" heading counts, code
 
 ## Components
 
-### `ai-workflow` (Pandyt): the binary and its skills, no client data
+### `ai-workflow`: the binary and its skills, no client data
 
 ```
 ai-workflow/
@@ -150,23 +150,23 @@ ai-workflow/
 Everything one project's workflow uses sits under one folder, apart from development work:
 
 ```
-~/projects/pandyt/
+~/projects/
 ├── ai-workflow/            the tool's source; no project data
 ├── workflow/<project>/
-│   ├── specs/              the project's docs repo (ting: the ting-docs repo)
+│   ├── specs/              the project's docs repo (acme: the acme-docs repo)
 │   └── workspace/          agent-only clones, written only by sync
-└── <client>/               development clones, dumps, documents (e.g. edine/)
+└── <client>/               development clones, dumps, documents (e.g. acme/)
 ```
 
 Nothing depends on these paths: every command takes the docs repo's path, and `workspace:` in `aiwf.yaml` (or `workspaces:` in the personal config) says where the clones go.
 
-### Project docs repo (e.g. `~/projects/pandyt/workflow/ting/docs`, git on `main`)
+### Project docs repo (e.g. `~/projects/workflow/acme/docs`, git on `main`)
 
 | Path | Purpose |
 |---|---|
 | `aiwf.yaml` | Project id, workspace default, `docs.baseBranch`, repos (canonical remote, base branch, role, language), layers (repos, contract format, surface, labels), the issue tracker (`tracker:` by `kind`: jira, kan, linear, github or none; or the legacy `jira:`), access rules (`deny` patterns with `!` exceptions, and what `sandbox:` opens) |
 | `ARCHITECTURE.md` | The architecture map's **core**, read every session: how to use the map, what the product is, **Hard rules**, **Money**, **Data model and ownership**, **How services communicate**, **Clients**, **Where things live**, **Known contradictions**. Skills find sections by heading. A `mappedAt` header pins the commits it was mapped at |
-| `architecture/*.md` | Detail the core points to, read when a change touches that area (Ting: money, data, comms, clients, identity, infra, recipes, plus a dated release-status file). Facts cite `repo/path`; Confluence-only or inferred facts are marked; lists a repo owns are pointed to, not copied |
+| `architecture/*.md` | Detail the core points to, read when a change touches that area (e.g. money, data, comms, clients, identity, infra, recipes, plus a dated release-status file). Facts cite `repo/path`; Confluence-only or inferred facts are marked; lists a repo owns are pointed to, not copied |
 | `prds/<area>/prd.md` | One PRD per feature area, amended over time |
 | `prds/<area>/inputs/` | Source text (tickets, notes) and evidence notes |
 | `specs/<KEY>-<slug>/spec.md` | A spec or bug spec (`kind: feature` or `kind: bug`) |
@@ -176,7 +176,7 @@ Nothing depends on these paths: every command takes the docs repo's path, and `w
 
 The docs repo can live anywhere. Every command takes its path.
 
-### Agent workspace (`~/projects/pandyt/workflow/<project>/workspace/` for Ting)
+### Agent workspace (`~/projects/workflow/<project>/workspace/`)
 
 - **Clean clones** of every repo in `aiwf.yaml`, used only by the agent.
 - **`aiwf sync`** maintains them:
@@ -251,7 +251,7 @@ All five authoring skills (`/prd`, `/spec`, `/bug-spec`, `/tickets`, `/amend`) a
 Chosen by `tracker:` in `aiwf.yaml` (`kind: jira | kan | linear | github | none`, each with `enabled`), or the legacy `jira:` block. Two traits keep the rest of aiwf backend-blind: `TrackerBackend` (config only: name, key style, sandbox hosts, the skills' wording) and `IssueTracker` (the connected client). See `docs/REFERENCE.md` § Issue trackers.
 
 - **On:** `aiwf issue` reads issues and posts comments, transitions (the project's clarification status, list, state or label) and creates as the engineer. Each write's exact text is shown and agreed first, and the guard never auto-approves a write.
-- **Off** (Ting, for now):
+- **Off:**
   - nothing touches a tracker, and `aiwf issue` refuses to run;
   - the skills take pasted ticket text, and use `DRAFT-n` keys when there's no ticket;
   - each session ends with a **tracker to-do** list for the engineer;
@@ -269,11 +269,11 @@ Chosen by `docs.store` in `aiwf.yaml`: `git` (the default: the docs repo, approv
 | 0. Prerequisites: docs repo as git on `main`, first commit | done; **no remote or branch protection yet** |
 | 1. Foundation: schemas, `aiwf validate` | done |
 | 2. Workspace: sync, sandbox, CodeGraph, personal config, doctor | done |
-| 3. Architecture map for Ting: `ARCHITECTURE.md` core + `architecture/` detail, `mappedAt` pinned, citations clean | done (awaiting review) |
+| 3. Architecture map for the first project: `ARCHITECTURE.md` core + `architecture/` detail, `mappedAt` pinned, citations clean | done (awaiting review) |
 | 4. `/prd`, `/spec`, `/bug-spec`, templates, reviews, shared reference, fresh-reviewer agent | done |
 | 5. Gates (tiers, in-tree approval, hash pins, scoped questions) and the CI check | done |
 | 6. `/tickets`, `aiwf drift`, `aiwf citations`, contract-copy gate | done |
-| 7. First real run: "Boost driver earnings after 6:00 PM" through `/prd` → `/spec` → `/tickets`, then a review | **next** |
+| 7. First real run: one feature through `/prd` → `/spec` → `/tickets`, then a review | **next** |
 | 8. Later: tracker push, prebuilt binaries, Slack entry point, second project | planned |
 
 ## Open checks

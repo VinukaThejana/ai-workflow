@@ -1,5 +1,5 @@
 project: acme
-workspace: ~/projects/pandyt/workspaces/acme
+workspace: ~/projects/workspaces/acme
 docs: { baseBranch: main }
 repos:
   - { name: acme-api, remote: git@github.com:acme/acme-api.git, baseBranch: main, language: typescript, role: backend }

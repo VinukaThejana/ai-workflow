@@ -4,7 +4,7 @@ How aiwf works inside: every command, what `aiwf validate` enforces, how sync an
 
 ## Commands
 
-`DOCS_REPO` is the project's **docs repo**: the folder with `aiwf.yaml`, `ARCHITECTURE.md`, `prds/` and `specs/` (for Ting, `~/projects/pandyt/workflow/ting/docs`). Every command defaults it to the current folder, so from inside the docs repo you can leave it out; `aiwf doctor` checks the project only when run inside a docs repo or given one. `aiwf <command> --help` shows examples for each.
+`DOCS_REPO` is the project's **docs repo**: the folder with `aiwf.yaml`, `ARCHITECTURE.md`, `prds/` and `specs/` (e.g. `~/projects/workflow/acme/docs`). Every command defaults it to the current folder, so from inside the docs repo you can leave it out; `aiwf doctor` checks the project only when run inside a docs repo or given one. `aiwf <command> --help` shows examples for each.
 
 ```sh
 aiwf init [DOCS_REPO]                    # set up a git docs repo; run again to add what's missing and refresh the CI check
@@ -32,11 +32,11 @@ You run `doctor`, `sync`, `update`, `init` and sometimes `validate`. The skills 
 
 ```sh
 aiwf doctor                                          # this machine, and the project if you're in its docs repo
-aiwf doctor ~/projects/pandyt/workflow/ting/docs     # also the Ting project: repo access, issue tracker, workspace
-cd ~/projects/pandyt/workflow/ting/docs
-aiwf sync && aiwf validate                           # Ting's workspace, then Ting's documents
+aiwf doctor ~/projects/workflow/acme/docs     # also the acme project: repo access, issue tracker, workspace
+cd ~/projects/workflow/acme/docs
+aiwf sync && aiwf validate                           # acme's workspace, then acme's documents
 aiwf drift AC-12                                     # one spec, from inside the docs repo
-aiwf drift --docs ~/projects/pandyt/workflow/ting/docs AC-12   # the same, from anywhere
+aiwf drift --docs ~/projects/workflow/acme/docs AC-12   # the same, from anywhere
 ```
 
 ## How a change flows
@@ -102,8 +102,8 @@ After a clone it runs `codegraph init`, after a fast-forward that moved HEAD it 
 ```yaml
 # ~/.config/aiwf/config.yaml   (or $XDG_CONFIG_HOME/aiwf/config.yaml, or the path in $AIWF_CONFIG)
 remoteRewrites:
-  - from: "git@github.com:Edine-Services/"
-    to: "git@github.com-pandyt:Edine-Services/"
+  - from: "git@github.com:Acme-Inc/"
+    to: "git@github.com-work:Acme-Inc/"
 ```
 
 To keep a project's workspace somewhere other than the shared default, add `workspaces: { <project>: <path> }` to the same file. The Jira identity goes there too (`jira.email`); other trackers need only a token in the environment (see **Issue trackers**).
