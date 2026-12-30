@@ -1,9 +1,10 @@
 [package]
 name = "aiwf"
-version = "0.11.0"
+version = "0.11.1"
 edition = "2024"
 rust-version = "1.88"
 description = "A requirement → PRD → spec → ticket workflow: validation, workspace sync and the agent guard hook."
+license = "MIT"
 publish = false
 
 [[bin]]

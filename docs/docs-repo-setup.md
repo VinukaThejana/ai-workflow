@@ -14,24 +14,9 @@ gh repo create <owner>/<repo> --private --source . --remote origin --push
 
 Without `gh`: create it on GitHub (**New repository**), then `git remote add origin git@github.com:<owner>/<repo>.git && git push -u origin main`.
 
-## 2. Let CI install aiwf
+## 2. Check that CI works
 
-The CI check (`.github/workflows/docs-check.yml`, written by `aiwf init`) installs the aiwf version `aiwf.yaml` names. ai-workflow is private, so CI reads it with a **deploy key**: a read-only SSH key for that one repo.
-
-```sh
-keys=$(mktemp -d)
-ssh-keygen -t ed25519 -N "" -C "<owner>/<repo> CI" -f "$keys/aiwf-deploy-key"
-gh secret set AIWF_DEPLOY_KEY --repo <owner>/<repo> < "$keys/aiwf-deploy-key"
-cat "$keys/aiwf-deploy-key.pub"      # the public half, for the next step
-```
-
-The public half goes on ai-workflow as a **read-only** deploy key, which only its admin (Vinuka) can add:
-- **You're the admin:** `gh repo deploy-key add "$keys/aiwf-deploy-key.pub" --repo VinukaThejana/ai-workflow --title "<owner>/<repo> CI"`.
-- **You're not:** send Vinuka the line `cat` printed, and the docs repo's name. It's a public key, so any channel is fine.
-
-Then delete the pair: `rm -r "$keys"`. The private half now lives only in the secret.
-
-On GitHub instead: the docs repo → **Settings → Secrets and variables → Actions → New repository secret** named `AIWF_DEPLOY_KEY`, and ai-workflow → **Settings → Deploy keys → Add deploy key**, with write access off.
+The CI check (`.github/workflows/docs-check.yml`, written by `aiwf init`) installs the aiwf version `aiwf.yaml` names. It needs no key or secret.
 
 Check it: `gh workflow run docs-check --repo <owner>/<repo>`, then `gh run watch --repo <owner>/<repo>`. The check runs on pull requests and on demand, never on a push, so the first push doesn't fail it.
 
