@@ -347,8 +347,8 @@ docs/                  REFERENCE.md (this file), DESIGN.md, docs-repo-setup.md
 A release is a `vX.Y.Z` tag; `aiwf update`, `aiwf doctor` and the CI check all read the tags.
 
 1. Bump `version` in `cli/Cargo.toml`, and add the release to `CHANGELOG.md`. A breaking change says exactly what each docs repo must change.
-2. `cd cli && cargo test && cargo clippy --all-targets`, then commit.
-3. `git tag vX.Y.Z && git push origin main vX.Y.Z`.
+2. `cd cli && cargo test && cargo clippy --all-targets`, then open a PR and merge it: `main` takes no direct pushes.
+3. Tag the merge commit on `main`: `git tag vX.Y.Z origin/main && git push origin vX.Y.Z`.
 
 For a breaking change, each docs repo raises its `aiwf:` line in the same PR that applies the change, so the whole team updates together.
 

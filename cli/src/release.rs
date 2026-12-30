@@ -2,7 +2,7 @@
 //! `aiwf update`, which installs it.
 //!
 //! A release is a `vX.Y.Z` tag on the ai-workflow repo. Finding the newest uses `git ls-remote`
-//! over the person's own SSH access, so it needs no API token and works while the repo is private.
+//! over HTTPS. The repo is public, so it needs no account, key or token.
 
 use crate::git::{first_line, git};
 use crate::schema::UserConfig;
@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Where aiwf is installed from. Personal `remoteRewrites` apply to it, as to project repos.
-pub const SOURCE: &str = "ssh://git@github.com/VinukaThejana/ai-workflow.git";
+pub const SOURCE: &str = "https://github.com/VinukaThejana/ai-workflow.git";
 
 /// How long `aiwf sync` trusts the last check for a newer release.
 const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);

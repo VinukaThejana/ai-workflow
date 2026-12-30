@@ -4,14 +4,11 @@
 
 # Only if you reach GitHub through an SSH host alias (a `Host github.com-work` entry in
 # ~/.ssh/config) or HTTPS: rewrites applied to every repo's `remote` from aiwf.yaml before
-# cloning, and to aiwf's own source for `aiwf update`. The longest matching `from` prefix wins.
+# cloning. The longest matching `from` prefix wins.
 remoteRewrites:
   # An SSH host alias from ~/.ssh/config, e.g. `Host github.com-work`
   - from: "git@github.com:example-org/"
     to: "git@github.com-work:example-org/"
-  # aiwf's own source (`aiwf update`) is an ssh:// URL, so an alias needs its own line
-  # - from: "ssh://git@github.com/"
-  #   to: "ssh://git@github.com-work/"
   # Or HTTPS for everything on GitHub
   # - from: "git@github.com:"
   #   to: "https://github.com/"

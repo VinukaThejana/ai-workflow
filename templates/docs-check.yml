@@ -5,9 +5,7 @@
 #   an approved spec…) fail the check;
 # - warnings (a requirement edited since a spec pinned it, stale tickets…) show as annotations.
 #
-# It installs the aiwf version that `aiwf:` names in aiwf.yaml, so CI and laptops agree. ai-workflow
-# is private: the AIWF_DEPLOY_KEY secret holds a read-only deploy key for it (see
-# docs/docs-repo-setup.md in ai-workflow).
+# It installs the aiwf version that `aiwf:` names in aiwf.yaml, so CI and laptops agree.
 name: docs-check
 
 # Pull requests only: with branch protection, the base branch changes only through a checked PR.
@@ -42,19 +40,7 @@ jobs:
 
       - name: Install aiwf
         if: steps.cache.outputs.cache-hit != 'true'
-        env:
-          AIWF_DEPLOY_KEY: ${{ secrets.AIWF_DEPLOY_KEY }}
-          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
-        run: |
-          if [ -z "$AIWF_DEPLOY_KEY" ]; then
-            echo "::error::The AIWF_DEPLOY_KEY secret isn't set, so aiwf can't be installed (see docs/docs-repo-setup.md in ai-workflow)"
-            exit 1
-          fi
-          mkdir -p ~/.ssh
-          printf '%s\n' "$AIWF_DEPLOY_KEY" > ~/.ssh/aiwf && chmod 600 ~/.ssh/aiwf
-          ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
-          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aiwf -o IdentitiesOnly=yes"
-          cargo install --locked --git {{aiwf_source}} --tag "v${{ steps.aiwf.outputs.version }}" aiwf
+        run: cargo install --locked --git {{aiwf_source}} --tag "v${{ steps.aiwf.outputs.version }}" aiwf
 
       - name: Validate
         run: |

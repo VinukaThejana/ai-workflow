@@ -8,15 +8,13 @@ The quickest way: paste this into your coding agent, in any folder. The agent in
 
 ```text
 Set up aiwf for me by following its install guide. Get the guide with:
-  GIT_SSH_COMMAND='ssh -o StrictHostKeyChecking=accept-new -o BatchMode=yes' git clone --depth 1 git@github.com:VinukaThejana/ai-workflow.git ~/.cache/aiwf-install
+  git clone --depth 1 https://github.com/VinukaThejana/ai-workflow.git ~/.cache/aiwf-install
 (if that folder already exists, run `git -C ~/.cache/aiwf-install pull` instead), then read
 ~/.cache/aiwf-install/INSTALL.md and follow it step by step. If git is missing on macOS, have me
-run `xcode-select --install` first. If the clone fails, first help me get SSH access to GitHub:
-I may need an SSH key on my GitHub account, and Vinuka has to give my account access to the repo.
-Ask me whenever a step needs me.
+run `xcode-select --install` first. Ask me whenever a step needs me.
 ```
 
-**For Claude Duet and cloud sessions**, aiwf goes into a cloud environment instead, once. At [claude.ai/code](https://claude.ai/code), open **New environment**, select **Set up with Claude**, attach the `ai-workflow` repo if you can (it's private), and send this:
+**For Claude Duet and cloud sessions**, aiwf goes into a cloud environment instead, once. At [claude.ai/code](https://claude.ai/code), open **New environment**, select **Set up with Claude**, and send this:
 
 ```text
 Set up this cloud environment for aiwf: https://github.com/VinukaThejana/ai-workflow
@@ -41,7 +39,7 @@ You'll be asked to:
 - log in to your coding agent (Claude Code, Gemini CLI, Antigravity, Codex…) and `gh`, if you haven't;
 - add an SSH key to your GitHub account, if you don't have one there;
 - run the commands that ask for a password or a login (and export any platform API tokens in your shell profile), in a terminal window of your own;
-- ask Vinuka for access to `ai-workflow`, and your project lead for the project's repos;
+- ask your project lead for access to the project's repos;
 - approve each git commit, remote publish, and anything the agent creates on GitHub or your tracker for you.
 
 Prefer to do it yourself? See [Manual setup](#manual-setup).
@@ -128,13 +126,13 @@ aiwf init       # set up a new project's docs repo; run it again after an update
 
 **What you need:**
 - a C compiler and git: on macOS, `xcode-select --install`; on Linux, your distro's `build-essential` or `base-devel`, and `git`;
-- an SSH key on your GitHub account (`ssh -T git@github.com` greets you by name), with access to `VinukaThejana/ai-workflow` and your project's repos;
+- an SSH key on your GitHub account (`ssh -T git@github.com` greets you by name), with access to your project's repos;
 - [Rust](https://rustup.rs), a coding agent ([Claude Code](https://code.claude.com/docs/en/setup), Gemini CLI, Antigravity, Codex, Cursor, OpenCode…), [CodeGraph](https://github.com/colbymchenry/codegraph) (then run `codegraph telemetry off`) and [GitHub CLI (`gh`)](https://cli.github.com) (then run `gh auth login`, so the agent can open/read docs PRs and create repos when you approve it);
 - on Linux, for a project with the sandbox on: `bubblewrap` and `socat`.
 
 **Install aiwf** (Rust 1.88 or newer), replacing `vX.Y.Z` with the newest tag on GitHub:
 ```sh
-CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --locked --git ssh://git@github.com/VinukaThejana/ai-workflow.git --tag vX.Y.Z aiwf
+CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --locked --git https://github.com/VinukaThejana/ai-workflow.git --tag vX.Y.Z aiwf
 aiwf doctor
 ```
 
@@ -152,7 +150,7 @@ mkdir -p ~/projects/workflow/<project>/docs && cd $_
 git init -b main && aiwf init
 ```
 
-**Reaching GitHub through an SSH alias** (a `Host github.com-work` entry in `~/.ssh/config`)? Use the alias host in the URLs above, then run `aiwf init --user` and add `remoteRewrites` to the file it writes.
+**Reaching GitHub through an SSH alias** (a `Host github.com-work` entry in `~/.ssh/config`)? Use the alias host in your docs repo's URL, then run `aiwf init --user` and add `remoteRewrites` to the file it writes.
 
 ## Updating
 
@@ -185,3 +183,5 @@ aiwf sync       # in each docs repo, so its workspace gets the new skills
 - [docs/docs-repo-setup.md](docs/docs-repo-setup.md): putting a new docs repo on GitHub, with its CI check and branch protection
 - [docs/DESIGN.md](docs/DESIGN.md): why it works the way it does
 - [CHANGELOG.md](CHANGELOG.md)
+
+aiwf is open source under the [MIT licence](LICENSE).

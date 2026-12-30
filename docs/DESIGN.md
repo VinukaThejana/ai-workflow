@@ -93,7 +93,7 @@ Parsing fails safe: any list item under an "Open questions" heading counts, code
 
 ## Versions and ownership
 
-- **Releases are `vX.Y.Z` tags.** `aiwf update` installs the newest; `aiwf doctor` and `aiwf sync` (at most daily) say when one is out, using `git ls-remote` over the person's own SSH access. `CHANGELOG.md` says what each docs repo must change for a breaking release.
+- **Releases are `vX.Y.Z` tags.** `aiwf update` installs the newest; `aiwf doctor` and `aiwf sync` (at most daily) say when one is out, using `git ls-remote` over HTTPS, which needs no GitHub account. `CHANGELOG.md` says what each docs repo must change for a breaking release.
 - **A docs repo names the oldest aiwf it works with** (`aiwf:` in `aiwf.yaml`). It's checked before the rest of the file, so an old build says "run `aiwf update`" instead of failing on fields it doesn't know.
 - **`aiwf init` files have owners.** Project files (`aiwf.yaml`, `ARCHITECTURE.md`, `CODEOWNERS`) are written once and never touched again. The CI check is aiwf's: it starts with a `# Managed by aiwf.` marker, re-running `aiwf init` refreshes it, and `aiwf doctor` warns when it's stale. Skills and the workspace CLAUDE.md work the same way, rewritten by every sync.
 

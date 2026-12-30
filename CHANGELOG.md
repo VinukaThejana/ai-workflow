@@ -2,6 +2,17 @@
 
 Each release is a `vX.Y.Z` tag. `aiwf update` installs the newest one; then run `aiwf sync` in each docs repo, so its workspace gets the new skills. A **Breaking** entry says exactly what to change in a docs repo; raise its `aiwf:` line in the same PR.
 
+## 0.11.1 (2026-12-30)
+
+aiwf is now open source, under the MIT licence.
+
+Changed:
+- **Installing aiwf needs no SSH key or GitHub account.** The install commands, `aiwf update` and the new-release check use HTTPS. A `remoteRewrites` entry for `ssh://git@github.com/` no longer applies to them, so you can remove it.
+- **The CI check changed:** it installs aiwf without the `AIWF_DEPLOY_KEY` secret.
+- Examples and the config templates use a made-up project throughout.
+
+Compatibility: the old CI check keeps working while its deploy key exists. To move off it, run `aiwf init` in each docs repo and merge the new check, then delete the secret and its deploy key.
+
 ## 0.11.0 (2026-12-30)
 
 Added:

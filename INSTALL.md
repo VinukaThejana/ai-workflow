@@ -32,12 +32,12 @@ Ask the person one question (unless they already told you in their prompt): are 
 2. **SSH access to GitHub.** Run `ssh -T -o StrictHostKeyChecking=accept-new -o BatchMode=yes git@github.com`. It exits 1 even on success; read its output.
    - `Hi <name>! You've successfully authenticated`: done. Check the host key you just accepted is GitHub's: every fingerprint `ssh-keygen -lF github.com` lists must be one GitHub publishes: `SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU` (ED25519), `SHA256:p2QAMXNIC1TJYWeIOttrVc98/R1BUFWu3/LiyKgUfQM` (ECDSA) or `SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s` (RSA). If one isn't, stop and tell the person.
    - `Permission denied (publickey)`: either they have no key on GitHub, or their key has a passphrase that no SSH agent holds. **Person:** if `~/.ssh/id_ed25519` doesn't exist, create it with `ssh-keygen -t ed25519` (they choose the passphrase), and add the contents of `~/.ssh/id_ed25519.pub` at https://github.com/settings/ssh/new. Then load it once: `ssh-add --apple-use-keychain ~/.ssh/id_ed25519` on macOS (the keychain keeps it across restarts), `ssh-add ~/.ssh/id_ed25519` on Linux. Retry.
-   - If they reach GitHub through an SSH host alias (a `Host github.com-work` entry in `~/.ssh/config`), use that host instead of `github.com` in every URL in this guide, and note it for step 6.
+   - If they reach GitHub through an SSH host alias (a `Host github.com-work` entry in `~/.ssh/config`), use that host instead of `github.com` in the project's repo URLs, and note it for step 6.
    - **Done when** GitHub greets them by name.
 
-3. **Access to the repos.** Run `git ls-remote git@github.com:VinukaThejana/ai-workflow.git HEAD`, and for joining, `git ls-remote <docs repo URL> HEAD`.
-   - "Repository not found" means no access. **Person:** ask Vinuka for ai-workflow (a collaborator invite, accepted at https://github.com/notifications), or the project lead for the docs repo.
-   - **Done when** each prints a commit.
+3. **Access to the docs repo** (joining only). Run `git ls-remote <docs repo URL> HEAD`.
+   - "Repository not found" means no access. **Person:** ask the project lead for access (a collaborator invite is accepted at https://github.com/notifications).
+   - **Done when** it prints a commit.
 
 4. **Tools.** Check each with `command -v`, and install only what's missing:
    - Rust 1.88 or newer. If `cargo --version` is older (a distro package often is), or missing, install rustup: `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y`, then `. "$HOME/.cargo/env"`. With rustup already there, `rustup update stable`.
@@ -50,10 +50,10 @@ Ask the person one question (unless they already told you in their prompt): are 
 
 5. **Install aiwf**, at the newest release:
    ```sh
-   git ls-remote --tags --refs ssh://git@github.com/VinukaThejana/ai-workflow.git | sed 's|.*refs/tags/||' | sort -V | tail -1
-   CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --locked --git ssh://git@github.com/VinukaThejana/ai-workflow.git --tag <that tag> aiwf
+   git ls-remote --tags --refs https://github.com/VinukaThejana/ai-workflow.git | sed 's|.*refs/tags/||' | sort -V | tail -1
+   CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --locked --git https://github.com/VinukaThejana/ai-workflow.git --tag <that tag> aiwf
    ```
-   If the first command prints nothing, no release is tagged yet: leave out `--tag <that tag>` to install the latest `main`, and tell the person. The build takes a few minutes. `CARGO_NET_GIT_FETCH_WITH_CLI` makes cargo use the person's own git and SSH key, which a private repo needs.
+   If the first command prints nothing, no release is tagged yet: leave out `--tag <that tag>` to install the latest `main`, and tell the person. The build takes a few minutes. `CARGO_NET_GIT_FETCH_WITH_CLI` makes cargo use the person's own git, with its proxy settings.
    - **Done when** `$SHELL -ilc 'aiwf --version'` prints a version.
 
 6. **Personal config and credentials, only for the platforms this project uses.** Most people need only what matches their `docs.store` and `tracker.kind`. Mixed setups (e.g. Kan docs + Jira tickets) need the credentials for **both** platforms. Never write secrets into any file you create: **Person** exports tokens in their shell profile (`~/.zshrc` or `~/.bashrc`), in their own terminal window.
@@ -163,7 +163,7 @@ Match what the person asked for (or help them pick one):
 6. **Put it on GitHub (`docs.store: git` only).** Ask: "Should I create the GitHub repo `<owner>/<name>` for you, as a private repo, and push this commit?"
    - **Yes:** check `gh auth status`. If `gh` is missing, **Person:** install it (`brew install gh` on macOS; see https://cli.github.com for Linux). If it's logged out, **Person:** `gh auth login`, in their own terminal. Then follow `docs/docs-repo-setup.md` §1.
    - **No:** show them §1 of that page to do by hand, and wait until it's pushed.
-7. **Finish the GitHub setup (`docs.store: git` only):** `docs/docs-repo-setup.md` §2 to §4: the CI deploy key, CODEOWNERS teams, then branch protection. Ask before each command. If the person isn't an admin of ai-workflow, the deploy key's public half goes to Vinuka (**Person**). If GitHub refuses branch protection because of the plan, tell the person and move on.
+7. **Finish the GitHub setup (`docs.store: git` only):** `docs/docs-repo-setup.md` §2 to §4: check CI, CODEOWNERS teams, then branch protection. Ask before each command. If GitHub refuses branch protection because of the plan, tell the person and move on.
    - **Done when** the CI check passes on GitHub (`gh workflow run docs-check --repo <owner>/<name>`, then `gh run watch`), and protection is on or the person knows why not.
 8. **Hand off** (below).
 
@@ -186,7 +186,7 @@ You scan the clones and propose rules; the person chooses. The rules live in `ai
 
 aiwf must be in the cloud environment's **setup script**, which runs before Claude Code starts. Installing it from inside a session is too late: the guard and skills wouldn't load, and the VM is thrown away.
 
-- **You're on the person's machine:** you can't create the environment. **Person:** at claude.ai/code, open **New environment**, select **Set up with Claude**, attach the `ai-workflow` repo if they can (it's private), and send:
+- **You're on the person's machine:** you can't create the environment. **Person:** at claude.ai/code, open **New environment**, select **Set up with Claude**, and send:
 
   ```text
   Set up this cloud environment for aiwf: https://github.com/VinukaThejana/ai-workflow
